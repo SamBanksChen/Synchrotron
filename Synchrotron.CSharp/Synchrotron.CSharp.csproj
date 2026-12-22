@@ -1,0 +1,19 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<!--
+		托管库：供 C# 直接引用。
+		本目录不存放实现代码；源码与 C ABI 工程共用 src/。
+		两个工程只允许在编译条件与构建方式上不同，不得复制出两套实现。
+	-->
+	<PropertyGroup>
+		<OutputType>Library</OutputType>
+		<AssemblyName>Synchrotron.CSharp</AssemblyName>
+		<RootNamespace>Synchrotron</RootNamespace>
+		<EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<Compile Include="..\src\**\*.cs" LinkBase="Synchrotron" />
+	</ItemGroup>
+
+</Project>

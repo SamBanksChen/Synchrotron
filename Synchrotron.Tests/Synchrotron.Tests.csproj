@@ -1,0 +1,40 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<!--
+		测试工程：托管库形态（Synchrotron.CSharp）的单元测试。
+		ABI 形态的测试在阶段 2 之后接入（届时另建 TestHost 控制台工程，通过进程间调用验证）。
+		本工程只引用托管库；不与 Synchrotron.Native 同时引用（两者源码相同，类型会二义）。
+	-->
+	<PropertyGroup>
+		<!-- xUnit v3 的测试宿主是可执行文件。 -->
+		<OutputType>Exe</OutputType>
+		<IsPackable>false</IsPackable>
+		<IsTestProject>true</IsTestProject>
+		<!-- 共享内存测试只在 Windows x64 有意义；与库的程序集级平台声明保持一致。 -->
+		<TargetFramework>net11.0-windows</TargetFramework>
+		<PlatformTarget>x64</PlatformTarget>
+		<!-- 覆盖 Directory.Build.props 的全局设置：测试代码不需要 XML 文档。 -->
+		<GenerateDocumentationFile>false</GenerateDocumentationFile>
+		<!-- 模板默认；Directory.Build.props 关闭了隐式 using，这里按测试工程习惯打开。 -->
+		<ImplicitUsings>enable</ImplicitUsings>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="xunit.v3" Version="4.0.3" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\Synchrotron.CSharp\Synchrotron.CSharp.csproj" />
+		<!--
+			跨进程测试宿主：只保证构建顺序，不引用其输出程序集。
+			测试按 docs/Test/TESTHOST_CONTRACT.md 通过命令行启动宿主，
+			可执行文件路径由测试从 AppContext.BaseDirectory 推导。
+		-->
+		<ProjectReference Include="..\Synchrotron.TestHost\Synchrotron.TestHost.csproj" ReferenceOutputAssembly="false" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Using Include="Xunit" />
+	</ItemGroup>
+
+</Project>

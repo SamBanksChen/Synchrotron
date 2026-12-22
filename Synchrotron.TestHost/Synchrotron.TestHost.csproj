@@ -1,0 +1,22 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<!--
+		跨进程测试宿主：以独立进程的身份创建或打开一段共享内存，按 opcode 调用本地函数并回复。
+		供 Synchrotron.Tests 通过进程间调用验证指令页；本身不包含任何库实现。
+	-->
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<TargetFramework>net11.0-windows</TargetFramework>
+		<PlatformTarget>x64</PlatformTarget>
+		<AssemblyName>Synchrotron.TestHost</AssemblyName>
+		<RootNamespace>Synchrotron.TestHost</RootNamespace>
+		<IsPackable>false</IsPackable>
+		<GenerateDocumentationFile>false</GenerateDocumentationFile>
+		<InvariantGlobalization>true</InvariantGlobalization>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\Synchrotron.CSharp\Synchrotron.CSharp.csproj" />
+	</ItemGroup>
+
+</Project>

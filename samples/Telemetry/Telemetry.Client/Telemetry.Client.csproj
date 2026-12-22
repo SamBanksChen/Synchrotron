@@ -1,0 +1,24 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<!--
+		示例：遥测监视器（打开方）。
+		独立启动，不依赖服务端是否已就绪（打开失败会重试）。
+		API 用法全部来自 docs/Api/API_CSharp.md。
+	-->
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<TargetFramework>net11.0-windows</TargetFramework>
+		<PlatformTarget>x64</PlatformTarget>
+		<AssemblyName>Telemetry.Client</AssemblyName>
+		<RootNamespace>Telemetry.Client</RootNamespace>
+		<IsPackable>false</IsPackable>
+		<GenerateDocumentationFile>false</GenerateDocumentationFile>
+		<InvariantGlobalization>true</InvariantGlobalization>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\..\..\Synchrotron.CSharp\Synchrotron.CSharp.csproj" />
+		<Compile Include="..\Telemetry.Protocol\Protocol.cs" Link="Protocol.cs" />
+	</ItemGroup>
+
+</Project>

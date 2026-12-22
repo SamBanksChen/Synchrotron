@@ -1,0 +1,22 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+	<!--
+		C ABI 非托管库：供非 C# 语言（如 Node.js）调用。
+		与托管工程共用同一份源码，差异只体现在本文件的构建配置上。
+		NativeAOT 导出方式尚待选型，当前先按普通库构建；确定后在此开启
+		PublishAot / NativeLib=Shared 并补充 UnmanagedCallersOnly 导出。
+	-->
+	<PropertyGroup>
+		<OutputType>Library</OutputType>
+		<AssemblyName>Synchrotron.Native</AssemblyName>
+		<RootNamespace>Synchrotron</RootNamespace>
+		<EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+		<!-- 提供给源码区分的编译符号：仅 C ABI 形态定义。 -->
+		<DefineConstants>$(DefineConstants);SYNCHROTRON_CABI</DefineConstants>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<Compile Include="..\src\**\*.cs" LinkBase="Synchrotron" />
+	</ItemGroup>
+
+</Project>

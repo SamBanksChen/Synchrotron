@@ -1,0 +1,12 @@
+﻿{
+    "profiles": {
+        "TestHostCreator": {
+            "commandName": "Project",
+            "commandLineArgs": "--role creator --name fes-demo --serve-ms 600000"
+        },
+        "TestHostOpener": {
+            "commandName": "Project",
+            "commandLineArgs": "--role opener --name fes-demo --serve-ms 600000"
+        }
+    }
+}

@@ -1,0 +1,28 @@
+﻿# ---- .NET 构建产物 ----
+bin/
+obj/
+artifacts/
+*.user
+*.suo
+.vs/
+.vscode/
+*.nupkg
+*.snupkg
+
+# ---- 私有 / 非开源内容 ----
+# 个人代理记忆与私有配置目录。
+.agentsInfo/
+.archive/
+# 个人环境与启动脚本。
+*.bat
+# GitHub 工作流目录当前不纳入开源；若将来启用公开 CI，请删除下面这一行。
+.github/
+# 内部文档：设计文档与测试契约不发布，仅保留公开的 Api/、Guide/ 文档。
+docs/Design/
+docs/Test/
+
+# ---- 其他 ----
+.DS_Store
+Thumbs.db
+
+.fake

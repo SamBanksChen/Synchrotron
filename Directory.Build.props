@@ -1,0 +1,18 @@
+﻿<Project>
+
+	<!--
+		所有工程共享的编译设置。工程之间的差异只写在各自的 csproj 中。
+		TargetFramework：本机使用 .NET 11 SDK。
+		ImplicitUsings 关闭：每个文件显式 using，便于源码在两种构建形态间保持一致。
+		AllowUnsafeBlocks：非托管内存层与共享内存访问需要指针。
+	-->
+	<PropertyGroup>
+		<TargetFramework>net11.0</TargetFramework>
+		<LangVersion>latest</LangVersion>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>disable</ImplicitUsings>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<Deterministic>true</Deterministic>
+	</PropertyGroup>
+
+</Project>
