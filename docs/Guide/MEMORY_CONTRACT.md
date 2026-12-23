@@ -8,7 +8,7 @@
 
 ## §1 字节布局契约
 
-两侧（不同进程 / 不同语言）必须按同一布局解释共享内存。只使用 C# 公开 API 时可跳过本节；读到 `RecordRef` 原始字节、等待进程读写原始内存、或将来接入 C ABI 时以本节为准。
+两侧（不同进程 / 不同语言）必须按同一布局解释共享内存。只使用 C# 公开 API 时可跳过本节；读到 `RecordRef` 原始字节或自己读写原始内存时以本节为准。
 
 ### 1.1 段与片
 
@@ -207,16 +207,6 @@ while (opener.TryReadCommand(out Command cmd) == SynStatus.Ok)
 - 对端退出后，调用方自行 `Dispose` 现有实例并重建：重新 `TryCreate` / `TryOpen`。
 - 同名重建前必须释放所有旧映射句柄，否则 `TryCreate` 返回 `BadState`（必要时换一个段名）。
 
-### 2.9 跨语言（C ABI）注意
-
-- 仅 Windows x64，使用命名共享内存；字节序为小端。
-- `RecordRef` 在指令载荷中的序列化布局固定为 16 B：`RegionIndex`(4) + `Offset`(4) + `Length`(4) + `Generation`(4)，全部小端。
-- opcode 由双方约定，`SkipOpcode`（`0xFFFFFFFE`）保留。
-- 布局常量以 §1.5 为准；C 头文件在 `include/synchrotron.h` 独立定义这些常量与结构体。
-- C 结构体与托管类型同布局、边界零转换：`syn_record_ref` 16 B、`syn_record_view` 32 B
-  （`pointer`(8) + `record`(16) + `length`(4) + 4 B 填充）、`syn_options` 24 B。
-- C 侧调用导出函数；句柄是不透明 `void*`，不要解引用。完整示例见 `samples/CInterop/`。
-
 ---
 
 ## 维护记录
@@ -224,3 +214,4 @@ while (opener.TryReadCommand(out Command cmd) == SynStatus.Ok)
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
 | v5.3 | 2026-12-23 | 从 `API_CSharp.md` 迁出字节布局契约，并补充单写者、回执、持久片、压缩、等待超时、对端退出重建等场景教程 |
+| v5.4 | 2026-12-23 | C ABI 相关契约迁至 `docs/Api/API_CABI.md` 与 `docs/Guide/QUICKSTART_C.md` |

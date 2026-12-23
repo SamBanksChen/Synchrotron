@@ -1,10 +1,7 @@
 # Synchrotron C ABI demo build script.
 # Builds the NativeAOT library, the C# peer, and the C peer (MinGW-w64 GCC).
 #
-# gcc resolution order:
-#   1) gcc already on PATH
-#   2) <drive>:\~Environment\mingw64\bin next to this script's drive (portable toolchain)
-#   3) error with instructions
+# Requires gcc.exe on PATH (e.g. MinGW-w64 GCC).
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -15,14 +12,7 @@ function Resolve-Gcc {
     $cmd = Get-Command gcc.exe -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
 
-    $drive = (Get-Item $PSScriptRoot).PSDrive.Name
-    $candidate = "${drive}:\~Environment\mingw64\bin"
-    if (Test-Path (Join-Path $candidate 'gcc.exe')) {
-        $env:PATH = "$candidate;$env:PATH"
-        return (Join-Path $candidate 'gcc.exe')
-    }
-
-    throw "gcc not found. Install MinGW-w64 GCC (or add it to PATH), or place the portable toolchain at ${drive}:\~Environment\mingw64."
+    throw "gcc not found on PATH. Install MinGW-w64 GCC and add its bin folder to PATH."
 }
 
 Write-Host "[build] publishing NativeAOT library ..."
@@ -42,7 +32,7 @@ $cOut = Join-Path $out 'c'
 New-Item -ItemType Directory -Force -Path $cOut | Out-Null
 
 & $gcc -std=c17 -Wall -Wextra -O2 `
-    -I (Join-Path $root 'include') `
+    -I (Join-Path $sample 'CInterop.C') `
     (Join-Path $sample 'CInterop.C\main.c') `
     $importLib `
     -o (Join-Path $cOut 'CInterop.C.exe')

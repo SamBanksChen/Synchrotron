@@ -175,7 +175,6 @@ PROJ-Synchrotron/
 │  └─ Internal/            底层布局、片映射与 SharedArena（内部使用）
 ├─ Synchrotron.CSharp/     托管库工程
 ├─ Synchrotron.Native/     C ABI 工程（NativeAOT 共享库）
-├─ include/synchrotron.h   C ABI 头文件
 ├─ Synchrotron.Tests/      单元测试与跨进程测试（xUnit v3，v5）
 ├─ Synchrotron.TestHost/   跨进程测试宿主（v5）
 ├─ samples/CInterop/       C ↔ C# 跨语言示例
@@ -208,7 +207,7 @@ PROJ-Synchrotron/
 | --- | --- |
 | 托管库核心（C# 端到端） | ✅ 已完成（v5 批次 Arena） |
 | C ABI 非托管库 | ✅ 已完成（NativeAOT，32 个导出函数） |
-| Node.js 实测（仓库外） | ⬜ 待开始 |
+| Node.js 实测 | ⬜ 待开始 |
 
 ---
 

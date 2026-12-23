@@ -15,6 +15,7 @@ artifacts/
 .archive/
 # 个人环境与启动脚本。
 *.bat
+setCEnv.ps1
 # GitHub 工作流目录当前不纳入开源；若将来启用公开 CI，请删除下面这一行。
 .github/
 # 内部文档：设计文档与测试契约不发布，仅保留公开的 Api/、Guide/ 文档。

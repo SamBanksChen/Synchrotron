@@ -1,6 +1,6 @@
 // 2026-12-23, 5.0, PurplePhoenixTGT, Deepseek
 // C ABI header for Synchrotron (Windows x64, little-endian).
-// Layout constants and structure layouts follow docs/Guide/MEMORY_CONTRACT.md.
+// API and layout contract: docs/Api/API_CABI.md. Quick start: docs/Guide/QUICKSTART_C.md.
 // RecordRef and RecordView are the managed types themselves (blittable, sequential),
 // so no wrapper conversion is performed at the boundary.
 
