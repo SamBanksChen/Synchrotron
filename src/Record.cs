@@ -1,4 +1,4 @@
-// 2026-12-23, 4.0
+﻿// 2026-12-23, 4.0, PurplePhoenixTGT, Deepseek
 // 记录引用、连续记录视图与批次句柄。
 
 using System;
@@ -17,20 +17,20 @@ namespace Synchrotron;
 public readonly struct RecordRef(uint regionIndex, int offset, int length, uint generation) : IEquatable<RecordRef>
 {
 
-    /// <summary>记录所在的片号。</summary>
-    public uint RegionIndex { get; } = regionIndex;
+	/// <summary>记录所在的片号。</summary>
+	public uint RegionIndex { get; } = regionIndex;
 
-    /// <summary>块起点相对片基址的偏移，16 字节对齐。</summary>
-    public int Offset { get; } = offset;
+	/// <summary>块起点相对片基址的偏移，16 字节对齐。</summary>
+	public int Offset { get; } = offset;
 
-    /// <summary>载荷的字节数。</summary>
-    public int Length { get; } = length;
+	/// <summary>载荷的字节数。</summary>
+	public int Length { get; } = length;
 
-    /// <summary>块头代数；0 表示空闲或未初始化。</summary>
-    public uint Generation { get; } = generation;
+	/// <summary>块头代数；0 表示空闲或未初始化。</summary>
+	public uint Generation { get; } = generation;
 
-    /// <summary>是否为空引用（未初始化）。</summary>
-    public bool IsEmpty => Generation == 0;
+	/// <summary>是否为空引用（未初始化）。</summary>
+	public bool IsEmpty => Generation == 0;
 
 	/// <inheritdoc/>
 	public bool Equals(RecordRef other) =>
@@ -130,11 +130,11 @@ public readonly unsafe struct RecordView : IEquatable<RecordView>
 public readonly struct RecordBatch(uint id) : IEquatable<RecordBatch>
 {
 
-    /// <summary>批次编号；0 表示无效。</summary>
-    public uint Id { get; } = id;
+	/// <summary>批次编号；0 表示无效。</summary>
+	public uint Id { get; } = id;
 
-    /// <summary>是否为空句柄。</summary>
-    public bool IsEmpty => Id == 0;
+	/// <summary>是否为空句柄。</summary>
+	public bool IsEmpty => Id == 0;
 
 	/// <inheritdoc/>
 	public bool Equals(RecordBatch other) => Id == other.Id;

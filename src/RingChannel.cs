@@ -1,4 +1,4 @@
-// 2026-12-23, 4.0
+﻿// 2026-12-23, 4.0, PurplePhoenixTGT, Deepseek
 // 段对象：创建、打开、环收发、批次与持久片/压缩入口，以及对 SharedArena 的门面委托。
 
 using System;

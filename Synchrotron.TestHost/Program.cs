@@ -1,13 +1,14 @@
-// 2026-12-10, 3.0
-// 跨进程测试宿主（对应 Synchrotron.CSharp v3，契约见 docs/Test/TESTHOST_CONTRACT.md）。
+// 2026-12-23, 5.2
+// 跨进程测试宿主（对应 Synchrotron.CSharp v5.2，契约见 docs/Test/TESTHOST_CONTRACT.md）。
 // 用法：
 //   Synchrotron.TestHost --role creator|opener --name <段名>
-//       [--page-bytes N] [--ring-pages N] [--serve-ms N] [--wait-peer-ms N]
+//       [--ring-bytes N] [--region-bytes N] [--serve-ms N] [--wait-peer-ms N]
 //       [--call <opcode>] [--arg <long> ...]
 // 行为：
-//   creator 用 TryCreate、opener 用 TryOpen，两者都等待对端认领完成。
-//   环方向：WriteRing 为本进程的写环，ReadRing 为读环（由页归属决定）。
-//   带 --call 时：先向写环写一条调用，再轮询读环直到收到 opcode=0xFFFFFFFF 的回复，打印 "REPLY <值>"。
+//   creator 用 TryCreate、opener 用 TryOpen；opener 打开成功即视对端已在，
+//   creator 轮询 OpenerPid 等待对端认领。
+//   公开 API 不暴露环对象：TryWriteCommand 写本进程写环，TryReadCommand 读本进程读环。
+//   带 --call 时：先写一条空载荷调用，再轮询读环直到收到 opcode=0xFFFFFFFF 的回复，打印 "REPLY <值>"。
 //   不带 --call 时：在 --serve-ms 内服务对端调用并回复，遇到 Shutdown 回复后退出 0。
 
 using System;
@@ -32,15 +33,15 @@ internal static class Program
 		if (options is null)
 		{
 			Console.Error.WriteLine(
-				"用法: --role creator|opener --name <段名> [--page-bytes N] [--ring-pages N] " +
+				"用法: --role creator|opener --name <段名> [--ring-bytes N] [--region-bytes N] " +
 				"[--serve-ms N] [--wait-peer-ms N] [--call <opcode>] [--arg <long> ...]");
 			return ExitUsage;
 		}
 
 		ChannelOptions segmentOptions = new()
 		{
-			PageBytes = options.PageBytes,
-			RingPageCount = options.RingPages,
+			RingBytes = options.RingBytes,
+			RegionBytes = options.RegionBytes,
 		};
 
 		RingChannel? segment;
@@ -58,17 +59,13 @@ internal static class Program
 		{
 			Console.WriteLine($"BOUND role={options.Role} pid={Environment.ProcessId}");
 
-			if (!WaitForPeer(segment, options.WaitPeerMilliseconds))
+			if (!WaitForPeer(segment, options.IsCreator, options.WaitPeerMilliseconds))
 			{
 				Console.Error.WriteLine("PEER_TIMEOUT");
 				return ExitPeerTimeout;
 			}
 
 			Console.WriteLine("PEER_PRESENT");
-
-			// 环的方向由页归属决定：创建方持有第一个环的写权，打开方反之。
-			Ring writeRing = segment.WriteRing;
-			Ring readRing = segment.ReadRing;
 
 			FunctionTable functions = FunctionTable.CreateDefault(options.Arguments);
 
@@ -80,27 +77,30 @@ internal static class Program
 					return ExitCallFailed;
 				}
 
-				return Call(segment, writeRing, readRing, functions, opcode, options.ServeMilliseconds);
+				return Call(segment, functions, opcode, options.ServeMilliseconds);
 			}
 
-			Serve(segment, writeRing, readRing, functions, options.ServeMilliseconds);
+			Serve(segment, functions, options.ServeMilliseconds);
 			return ExitOk;
 		}
 	}
 
 	/// <summary>等待对端认领（握手）完成。</summary>
 	/// <param name="segment">段实例。</param>
+	/// <param name="isCreator">本进程是否为创建方。</param>
 	/// <param name="timeoutMilliseconds">超时毫秒数。</param>
 	/// <returns>对端已出现返回 true；超时返回 false。</returns>
-	private static bool WaitForPeer(RingChannel segment, int timeoutMilliseconds)
+	private static bool WaitForPeer(RingChannel segment, bool isCreator, int timeoutMilliseconds)
 	{
+		// opener：TryOpen 成功即表示创建方已存在，立即视为握手完成（契约 §6.4）。
+		if (!isCreator)
+			return true;
+
 		Stopwatch watch = Stopwatch.StartNew();
 		SpinWait spin = new();
 
-		while (!segment.IsPeerPresent)
+		while (segment.OpenerPid == 0)
 		{
-			SyncEpochIfNeeded(segment);
-
 			if (watch.ElapsedMilliseconds > timeoutMilliseconds)
 				return false;
 
@@ -112,22 +112,18 @@ internal static class Program
 
 	/// <summary>发起一次调用并等待回复。等待期间继续服务对端的调用。</summary>
 	/// <param name="segment">段实例。</param>
-	/// <param name="writeRing">本进程的写环。</param>
-	/// <param name="readRing">本进程的读环。</param>
 	/// <param name="functions">函数表。</param>
 	/// <param name="opcode">要调用的 opcode。</param>
 	/// <param name="timeoutMilliseconds">等待回复的超时毫秒数。</param>
 	/// <returns>退出码。</returns>
 	private static int Call(
 		RingChannel segment,
-		Ring writeRing,
-		Ring readRing,
 		FunctionTable functions,
 		uint opcode,
 		int timeoutMilliseconds)
 	{
 		// 参数在宿主本地（--arg），请求载荷为空。
-		SynStatus writeStatus = segment.TryWriteCommand(writeRing, opcode, ReadOnlySpan<byte>.Empty);
+		SynStatus writeStatus = segment.TryWriteCommand(opcode, ReadOnlySpan<byte>.Empty);
 		if (writeStatus != SynStatus.Ok)
 		{
 			Console.Error.WriteLine($"WRITE_FAILED {writeStatus}");
@@ -139,9 +135,7 @@ internal static class Program
 
 		while (watch.ElapsedMilliseconds <= timeoutMilliseconds)
 		{
-			SyncEpochIfNeeded(segment);
-
-			SynStatus readStatus = segment.TryReadCommand(readRing, out Command command);
+			SynStatus readStatus = segment.TryReadCommand(out Command command);
 			if (readStatus != SynStatus.Ok)
 			{
 				spin.SpinOnce();
@@ -155,7 +149,7 @@ internal static class Program
 			}
 
 			// 对端也发来了调用：按服务模式处理；若收到 Shutdown 则回复后立即退出。
-			if (ServeCommand(segment, writeRing, functions, command))
+			if (ServeCommand(segment, functions, command))
 				return ExitOk;
 		}
 
@@ -165,14 +159,10 @@ internal static class Program
 
 	/// <summary>服务模式：在时限内读取并处理对端调用。</summary>
 	/// <param name="segment">段实例。</param>
-	/// <param name="writeRing">本进程的写环。</param>
-	/// <param name="readRing">本进程的读环。</param>
 	/// <param name="functions">函数表。</param>
 	/// <param name="serveMilliseconds">服务时长（毫秒）。</param>
 	private static void Serve(
 		RingChannel segment,
-		Ring writeRing,
-		Ring readRing,
 		FunctionTable functions,
 		int serveMilliseconds)
 	{
@@ -181,29 +171,25 @@ internal static class Program
 
 		while (watch.ElapsedMilliseconds <= serveMilliseconds)
 		{
-			SyncEpochIfNeeded(segment);
-
-			SynStatus status = segment.TryReadCommand(readRing, out Command command);
+			SynStatus status = segment.TryReadCommand(out Command command);
 			if (status != SynStatus.Ok)
 			{
 				spin.SpinOnce();
 				continue;
 			}
 
-			if (ServeCommand(segment, writeRing, functions, command))
+			if (ServeCommand(segment, functions, command))
 				return;
 		}
 	}
 
 	/// <summary>执行一条收到的调用并回复。</summary>
 	/// <param name="segment">段实例。</param>
-	/// <param name="writeRing">本进程的写环。</param>
 	/// <param name="functions">函数表。</param>
 	/// <param name="command">收到的调用。</param>
 	/// <returns>已服务 Shutdown（调用方应退出）时返回 true。</returns>
 	private static bool ServeCommand(
 		RingChannel segment,
-		Ring writeRing,
 		FunctionTable functions,
 		in Command command)
 	{
@@ -215,27 +201,18 @@ internal static class Program
 			return false;
 		}
 
-		WriteReply(segment, writeRing, value);
+		WriteReply(segment, value);
 		return command.Opcode == Opcodes.Shutdown;
 	}
 
 	/// <summary>写一条回复指令。</summary>
 	/// <param name="segment">段实例。</param>
-	/// <param name="writeRing">本进程的写环。</param>
 	/// <param name="value">回复值。</param>
-	private static void WriteReply(RingChannel segment, Ring writeRing, long value)
+	private static void WriteReply(RingChannel segment, long value)
 	{
-		SynStatus status = segment.TryWriteCommand(writeRing, Opcodes.Reply, FunctionTable.EncodeReply(value));
+		SynStatus status = segment.TryWriteCommand(Opcodes.Reply, FunctionTable.EncodeReply(value));
 		if (status != SynStatus.Ok)
 			Console.Error.WriteLine($"WRITE_FAILED {status}");
-	}
-
-	/// <summary>段已被重置时同步本地状态，避免等待无限挂起。</summary>
-	/// <param name="segment">段实例。</param>
-	private static void SyncEpochIfNeeded(RingChannel segment)
-	{
-		if (segment.IsResetPending)
-			segment.TrySyncEpoch(out _);
 	}
 }
 
@@ -245,8 +222,8 @@ internal sealed class HostOptions
 	private HostOptions(
 		string role,
 		string name,
-		int pageBytes,
-		int ringPages,
+		int ringBytes,
+		int regionBytes,
 		int serveMilliseconds,
 		int waitPeerMilliseconds,
 		uint? callOpcode,
@@ -254,8 +231,8 @@ internal sealed class HostOptions
 	{
 		Role = role;
 		Name = name;
-		PageBytes = pageBytes;
-		RingPages = ringPages;
+		RingBytes = ringBytes;
+		RegionBytes = regionBytes;
 		ServeMilliseconds = serveMilliseconds;
 		WaitPeerMilliseconds = waitPeerMilliseconds;
 		CallOpcode = callOpcode;
@@ -266,9 +243,9 @@ internal sealed class HostOptions
 
 	public string Name { get; }
 
-	public int PageBytes { get; }
+	public int RingBytes { get; }
 
-	public int RingPages { get; }
+	public int RegionBytes { get; }
 
 	public int ServeMilliseconds { get; }
 
@@ -287,8 +264,8 @@ internal sealed class HostOptions
 	{
 		string? role = null;
 		string? name = null;
-		int pageBytes = 4096;
-		int ringPages = 4;
+		int ringBytes = 16384;
+		int regionBytes = 262144;
 		int serveMilliseconds = 5000;
 		int waitPeerMilliseconds = 10000;
 		uint? callOpcode = null;
@@ -306,12 +283,12 @@ internal sealed class HostOptions
 					if (!TryReadString(args, ref i, out name))
 						return null;
 					break;
-				case "--page-bytes":
-					if (!TryReadInt32(args, ref i, out pageBytes))
+				case "--ring-bytes":
+					if (!TryReadInt32(args, ref i, out ringBytes))
 						return null;
 					break;
-				case "--ring-pages":
-					if (!TryReadInt32(args, ref i, out ringPages))
+				case "--region-bytes":
+					if (!TryReadInt32(args, ref i, out regionBytes))
 						return null;
 					break;
 				case "--serve-ms":
@@ -343,10 +320,10 @@ internal sealed class HostOptions
 		if (role is not ("creator" or "opener"))
 			return null;
 
-		if (pageBytes <= 0 || ringPages <= 0 || serveMilliseconds < 0 || waitPeerMilliseconds < 0)
+		if (ringBytes <= 0 || regionBytes <= 0 || serveMilliseconds < 0 || waitPeerMilliseconds < 0)
 			return null;
 
-		return new HostOptions(role, name, pageBytes, ringPages, serveMilliseconds, waitPeerMilliseconds, callOpcode, [.. arguments]);
+		return new HostOptions(role, name, ringBytes, regionBytes, serveMilliseconds, waitPeerMilliseconds, callOpcode, [.. arguments]);
 	}
 
 	private static bool TryReadString(string[] args, ref int index, out string? value)

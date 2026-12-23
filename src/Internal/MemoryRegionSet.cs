@@ -1,4 +1,4 @@
-// 2026-12-23, 4.0
+﻿// 2026-12-23, 4.0, PurplePhoenixTGT, Deepseek
 // 多片管理：主片与数据片的命名、片号 CAS 抢占、allocatedBytes 计量、按需懒映射与销毁。
 
 using System;

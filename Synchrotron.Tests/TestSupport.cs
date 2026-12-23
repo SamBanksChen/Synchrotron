@@ -1,240 +1,420 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text;
 
 namespace Synchrotron.Tests;
 
 /// <summary>
-/// 测试公共设施：唯一段名、段创建/打开、轮询等待，以及跨进程测试宿主的启动与输出等待。
-/// 只使用公开 API；宿主行为按 docs/Test/TESTHOST_CONTRACT.md 约定。
+/// 跨进程测试公共支撑（v5.2 API + v5 测试宿主契约）。
+/// 只使用 <c>namespace Synchrotron</c> 的公开 API；不引用任何 internal 类型。
 /// </summary>
 internal static class TestSupport
 {
-	/// <summary>契约：TEST_GUIDANCE §5.4 —— 每例唯一段名。</summary>
-	internal static string NewSegmentName() => "synchrotron.test." + Guid.NewGuid().ToString("N");
+    /// <summary>TESTHOST_CONTRACT §5：所有回复统一使用该 opcode，载荷为 1 个 int64（小端）。</summary>
+    public const uint ReplyOpcode = 0xFFFFFFFFu;
 
-	/// <summary>契约：API §5 —— 默认参数（PageBytes 4096、RingPageCount 4、InitialRegionCount 1）。</summary>
-	internal static ChannelOptions DefaultOptions() => new ChannelOptions
-	{
-		PageBytes = 4096,
-		RingPageCount = 4,
-		InitialRegionCount = 1,
-		MaxRegionCount = 64,
-	};
+    // ---------------------------------------------------------------- 段名与选项
 
-	internal static RingChannel Create(string name, ChannelOptions? options)
-	{
-		SynStatus status = RingChannel.TryCreate(name, options, out RingChannel? segment);
-		Assert.Equal(SynStatus.Ok, status);
-		Assert.NotNull(segment);
-		return segment!;
-	}
+    /// <summary>TEST_GUIDANCE §5.4：每例唯一段名。</summary>
+    public static string NewSegmentName() => "synchrotron.test." + Guid.NewGuid().ToString("N");
 
-	internal static RingChannel Open(string name, ChannelOptions? expectedOptions)
-	{
-		SynStatus status = RingChannel.TryOpen(name, expectedOptions, out RingChannel? segment);
-		Assert.Equal(SynStatus.Ok, status);
-		Assert.NotNull(segment);
-		return segment!;
-	}
+    /// <summary>唯一段名的别名。</summary>
+    public static string UniqueName() => NewSegmentName();
 
-	/// <summary>
-	/// 轮询等待。契约：API §1 —— 等待与超时由调用方实现。
-	/// </summary>
-	internal static bool WaitUntil(Func<bool> condition, int timeoutMs)
-	{
-		long deadline = Environment.TickCount64 + timeoutMs;
-		while (Environment.TickCount64 < deadline)
-		{
-			if (condition())
-				return true;
+    /// <summary>v5 默认选项：RingBytes = 16384、RegionBytes = 262144（API ChannelOptions）。</summary>
+    public static ChannelOptions DefaultOptions() => new()
+    {
+        RingBytes = 16384,
+        RegionBytes = 262144,
+    };
 
-			// 库不提供等待原语，调用方需要退避轮询（API §1）。
-			Thread.Sleep(2);
-		}
+    /// <summary>基于 v5 默认选项创建参数，可选开启 AutoGrow（API ChannelOptions）。</summary>
+    public static ChannelOptions CreateOptions(bool autoGrow = false)
+    {
+        ChannelOptions options = DefaultOptions();
+        options.AutoGrow = autoGrow;
+        return options;
+    }
 
-		return condition();
-	}
+    // ---------------------------------------------------------------- 创建 / 打开包装
+
+    /// <summary>API RingChannel.TryCreate：TryCreate 成功必须返回 Ok 且实例非空。</summary>
+    public static RingChannel Create(string name, ChannelOptions? options = null)
+    {
+        SynStatus status = RingChannel.TryCreate(name, options ?? DefaultOptions(), out RingChannel? segment);
+        Assert.True(status == SynStatus.Ok && segment is not null,
+            $"TryCreate 应返回 Ok，实际 {status}（契约：API RingChannel.TryCreate）");
+        return segment!;
+    }
+
+    /// <summary>API RingChannel.TryOpen：TryOpen 成功必须返回 Ok 且实例非空。</summary>
+    public static RingChannel Open(string name, ChannelOptions? expectedOptions = null)
+    {
+        SynStatus status = RingChannel.TryOpen(name, expectedOptions ?? DefaultOptions(), out RingChannel? segment);
+        Assert.True(status == SynStatus.Ok && segment is not null,
+            $"TryOpen 应返回 Ok，实际 {status}（契约：API RingChannel.TryOpen）");
+        return segment!;
+    }
+
+    /// <summary>
+    /// API RingChannel.TryOpen / RingChannel.TryCreate：段尚未由对端创建或头页 magic 尚未发布时 TryOpen 返回 NotFound，可稍后重试。
+    /// 其余非 Ok 状态不属于可重试条件，直接断言失败。
+    /// </summary>
+    public static RingChannel OpenWithRetry(string name, ChannelOptions? expectedOptions, int timeoutMs)
+    {
+        Stopwatch sw = Stopwatch.StartNew();
+        SpinWait spin = new();
+        while (true)
+        {
+            SynStatus status = RingChannel.TryOpen(name, expectedOptions ?? DefaultOptions(), out RingChannel? segment);
+            if (status == SynStatus.Ok)
+            {
+                Assert.NotNull(segment);
+                return segment!;
+            }
+
+            Assert.True(status == SynStatus.NotFound,
+                $"TryOpen 期望 Ok 或 NotFound，实际 {status}（契约：API RingChannel.TryOpen）");
+
+            if (sw.ElapsedMilliseconds >= timeoutMs)
+            {
+                Assert.Fail($"等待段 {name} 可打开超时（{timeoutMs} ms），最后状态 {status}（契约：API RingChannel.TryOpen）");
+            }
+
+            spin.SpinOnce();
+        }
+    }
+
+    // ---------------------------------------------------------------- 指令轮询 / 回复编码
+
+    /// <summary>轮询本进程读环，直到读到指定 opcode 的指令或超时（API RingChannel.TryWriteCommand/TryPeekCommand/TryReadCommand）。</summary>
+    public static Command WaitForCommand(RingChannel channel, uint opcode, int timeoutMs, string because)
+    {
+        Command found = default;
+        bool ok = SpinWait.SpinUntil(() =>
+        {
+            if (channel.TryReadCommand(out Command command) == SynStatus.Ok && command.Opcode == opcode)
+            {
+                found = command;
+                return true;
+            }
+
+            return false;
+        }, timeoutMs);
+
+        Assert.True(ok, $"等待指令 opcode=0x{opcode:X} 超时（{because}）（契约：API RingChannel.TryWriteCommand/TryPeekCommand/TryReadCommand）");
+        return found;
+    }
+
+    /// <summary>
+    /// TESTHOST_CONTRACT §5：回复统一为 opcode 0xFFFFFFFF、载荷为 1 个 int64（小端）。
+    /// </summary>
+    public static long WaitForReply(RingChannel channel, int timeoutMs, string because)
+    {
+        Command reply = WaitForCommand(channel, ReplyOpcode, timeoutMs, because);
+        Assert.True(reply.Payload is { Length: 8 },
+            $"回复载荷应为 8 B int64，实际 {reply.Payload?.Length ?? -1} B（契约：TESTHOST_CONTRACT §5）");
+        return BinaryPrimitives.ReadInt64LittleEndian(reply.Payload);
+    }
+
+    /// <summary>TESTHOST_CONTRACT §5：写回复（opcode 0xFFFFFFFF + int64 小端载荷）。</summary>
+    public static void WriteReply(RingChannel channel, long value)
+    {
+        byte[] payload = new byte[8];
+        BinaryPrimitives.WriteInt64LittleEndian(payload, value);
+        SynStatus status = channel.TryWriteCommand(ReplyOpcode, payload);
+        Assert.True(status == SynStatus.Ok,
+            $"写回复失败：{status}（契约：API RingChannel.TryWriteCommand/TryPeekCommand/TryReadCommand / TESTHOST_CONTRACT §5）");
+    }
+
+    /// <summary>API RecordRef：RecordRef 序列化为 regionIndex(4) offset(4) length(4) generation(4)，全部小端。</summary>
+    public static byte[] EncodeRecordRef(RecordRef record)
+    {
+        byte[] payload = new byte[16];
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0), record.RegionIndex);
+        BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(4), record.Offset);
+        BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(8), record.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(12), record.Generation);
+        return payload;
+    }
+
+    // ---------------------------------------------------------------- 测试宿主进程
+
+    /// <summary>按 TESTHOST_CONTRACT §7 启动测试宿主。</summary>
+    public static HostProcess StartHost(params string[] args) => HostProcess.Start(args);
+
+    public static string WaitForLine(HostProcess host, string expectedLineOrPrefix, int timeoutMs = 15000)
+        => host.WaitForLine(expectedLineOrPrefix, timeoutMs);
+
+    public static bool WaitForExit(HostProcess host, int timeoutMs = 15000) => host.WaitForExit(timeoutMs);
+
+    /// <summary>等待宿主退出并断言其在超时内退出，返回退出码。</summary>
+    public static int WaitForExitAndGetCode(HostProcess host, int timeoutMs = 15000)
+    {
+        bool exited = host.WaitForExit(timeoutMs);
+        Assert.True(exited, $"宿主未在 {timeoutMs} ms 内退出。{host.Describe()}");
+        return host.ExitCode;
+    }
+
+    public static string Describe(HostProcess host) => host.Describe();
+
+    public static void Dispose(HostProcess host) => host.Dispose();
 }
 
 /// <summary>
-/// 以子进程方式运行的 <c>Synchrotron.TestHost</c>。
-/// 契约：TESTHOST_CONTRACT §1 命令行、§2 标准输出、§3 退出码。
+/// 测试宿主进程包装：收集 stdout/stderr 行、按行等待与超时杀进程。
+/// 契约来源：docs/Test/TESTHOST_CONTRACT.md。
 /// </summary>
-internal sealed class TestHostProcess : IDisposable
+internal sealed class HostProcess : IDisposable
 {
-	private readonly Process _process;
-	private readonly List<string> _stdout = [];
-	private readonly List<string> _stderr = [];
-	private readonly object _gate = new();
-	private readonly ManualResetEventSlim _outputChanged = new(false);
-	private readonly Task _stdoutPump;
-	private readonly Task _stderrPump;
+    private const string HostExeName = "Synchrotron.TestHost.exe";
+    private const string HostProjectDirName = "Synchrotron.TestHost";
+    private const string HostTargetFramework = "net11.0-windows";
 
-	private TestHostProcess(Process process)
-	{
-		_process = process;
-		_stdoutPump = PumpAsync(process.StandardOutput, _stdout);
-		_stderrPump = PumpAsync(process.StandardError, _stderr);
-	}
+    private readonly Process _process;
+    private readonly object _gate = new();
+    private readonly List<string> _stdout = new();
+    private readonly List<string> _stderr = new();
+    private readonly Task _stdoutTask;
+    private readonly Task _stderrTask;
 
-	internal static TestHostProcess Start(params string[] arguments)
-	{
-		string executable = LocateHostExecutable();
-		var startInfo = new ProcessStartInfo(executable)
-		{
-			RedirectStandardOutput = true,
-			RedirectStandardError = true,
-			UseShellExecute = false,
-			CreateNoWindow = true,
-			StandardOutputEncoding = Encoding.UTF8,
-			StandardErrorEncoding = Encoding.UTF8,
-		};
+    private HostProcess(Process process)
+    {
+        _process = process;
+        _stdoutTask = Task.Run(() => ReadLoop(process.StandardOutput, _stdout));
+        _stderrTask = Task.Run(() => ReadLoop(process.StandardError, _stderr));
+    }
 
-		foreach (string argument in arguments)
-			startInfo.ArgumentList.Add(argument);
+    public static HostProcess Start(string[] args)
+    {
+        string exePath = FindHostExecutable();
+        ProcessStartInfo startInfo = new()
+        {
+            FileName = exePath,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+        };
+        foreach (string arg in args)
+        {
+            startInfo.ArgumentList.Add(arg);
+        }
 
-		var process = new Process { StartInfo = startInfo };
-		process.Start();
-		return new TestHostProcess(process);
-	}
+        Process process = new() { StartInfo = startInfo };
+        bool started = process.Start();
+        Assert.True(started, $"无法启动测试宿主：{exePath}");
+        return new HostProcess(process);
+    }
 
-	internal int ExitCode => _process.ExitCode;
+    public int ExitCode => _process.ExitCode;
 
-	internal bool WaitForLine(string prefix, int timeoutMs)
-	{
-		long deadline = Environment.TickCount64 + timeoutMs;
-		int scanned = 0;
+    public IReadOnlyList<string> StdoutLines
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _stdout.ToArray();
+            }
+        }
+    }
 
-		while (true)
-		{
-			lock (_gate)
-			{
-				for (; scanned < _stdout.Count; scanned++)
-				{
-					if (_stdout[scanned].StartsWith(prefix, StringComparison.Ordinal))
-						return true;
-				}
-			}
+    public IReadOnlyList<string> StderrLines
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _stderr.ToArray();
+            }
+        }
+    }
 
-			int remaining = (int)Math.Max(0, deadline - Environment.TickCount64);
-			if (remaining == 0)
-				return false;
+    /// <summary>
+    /// 等待宿主输出某行：整行相等，或以「expected + 空格」开头（用于 <c>CALL ...</c> 等带参数行）。
+    /// 这是外层进程交互的等待，契约行名见 TESTHOST_CONTRACT §2。
+    /// </summary>
+    public string WaitForLine(string expected, int timeoutMs)
+    {
+        long deadline = Environment.TickCount64 + timeoutMs;
+        lock (_gate)
+        {
+            while (true)
+            {
+                foreach (string line in _stdout)
+                {
+                    if (MatchesLine(line, expected))
+                    {
+                        return line;
+                    }
+                }
 
-			_outputChanged.Wait(Math.Min(remaining, 100));
-			_outputChanged.Reset();
-		}
-	}
+                long remaining = deadline - Environment.TickCount64;
+                if (remaining <= 0)
+                {
+                    Assert.Fail($"等待宿主输出 \"{expected}\" 超时（{timeoutMs} ms）。{DescribeLocked()}");
+                }
 
-	internal bool WaitForExit(int timeoutMs)
-	{
-		bool exited = _process.WaitForExit(timeoutMs);
-		if (!exited)
-			return false;
+                Monitor.Wait(_gate, (int)remaining);
+            }
+        }
+    }
 
-		_process.WaitForExit();
-		try
-		{
-			Task.WaitAll([_stdoutPump, _stderrPump], 5000);
-		}
-		catch (AggregateException)
-		{
-			// 输出泵异常不影响断言；Describe() 仍会给出已有输出。
-		}
+    /// <summary>等待宿主进程退出；退出后等待输出读取任务结束，保证行已入表。</summary>
+    public bool WaitForExit(int timeoutMs)
+    {
+        bool exited;
+        try
+        {
+            exited = _process.WaitForExit(timeoutMs);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
 
-		return true;
-	}
+        if (exited)
+        {
+            try
+            {
+                Task.WaitAll(new[] { _stdoutTask, _stderrTask }, 5000);
+            }
+            catch
+            {
+                // 读取任务异常不影响退出判定。
+            }
+        }
 
-	internal string Describe()
-	{
-		lock (_gate)
-		{
-			var builder = new StringBuilder();
-			builder.AppendLine($"宿主退出={SafeHasExited()}");
-			builder.AppendLine("stdout:");
-			foreach (string line in _stdout)
-				builder.AppendLine("  " + line);
-			builder.AppendLine("stderr:");
-			foreach (string line in _stderr)
-				builder.AppendLine("  " + line);
-			return builder.ToString();
-		}
-	}
+        return exited;
+    }
 
-	private bool SafeHasExited()
-	{
-		try
-		{
-			return _process.HasExited;
-		}
-		catch (InvalidOperationException)
-		{
-			return false;
-		}
-	}
+    public string Describe()
+    {
+        lock (_gate)
+        {
+            return DescribeLocked();
+        }
+    }
 
-	private async Task PumpAsync(StreamReader reader, List<string> sink)
-	{
-		string? line;
-		while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) is not null)
-		{
-			lock (_gate)
-			{
-				sink.Add(line);
-			}
+    public void Dispose()
+    {
+        try
+        {
+            if (!_process.HasExited)
+            {
+                _process.Kill(entireProcessTree: true);
+                _process.WaitForExit(5000);
+            }
+        }
+        catch
+        {
+            // 清理阶段忽略异常。
+        }
 
-			_outputChanged.Set();
-		}
-	}
+        try
+        {
+            Task.WaitAll(new[] { _stdoutTask, _stderrTask }, 2000);
+        }
+        catch
+        {
+            // 忽略读取任务异常。
+        }
 
-	/// <summary>
-	/// 测试 bin 位于 <c>Synchrotron.Tests\bin\&lt;配置&gt;\net11.0-windows\</c>，
-	/// 向上 4 层是仓库根（TEST_GUIDANCE §6 的工程结构）。
-	/// </summary>
-	private static string LocateHostExecutable()
-	{
-		var platformDir = new DirectoryInfo(AppContext.BaseDirectory);
-		DirectoryInfo configDir = platformDir.Parent
-			?? throw new InvalidOperationException($"无法从 {AppContext.BaseDirectory} 推导配置目录。");
-		DirectoryInfo binDir = configDir.Parent
-			?? throw new InvalidOperationException($"无法从 {AppContext.BaseDirectory} 推导 bin 目录。");
-		DirectoryInfo projectDir = binDir.Parent
-			?? throw new InvalidOperationException($"无法从 {AppContext.BaseDirectory} 推导测试工程目录。");
-		DirectoryInfo repositoryRoot = projectDir.Parent
-			?? throw new InvalidOperationException($"无法从 {AppContext.BaseDirectory} 推导仓库根。");
+        try
+        {
+            _process.Dispose();
+        }
+        catch
+        {
+            // 忽略进程句柄释放异常。
+        }
+    }
 
-		string hostBinRoot = Path.Combine(repositoryRoot.FullName, "Synchrotron.TestHost", "bin", configDir.Name);
-		if (Directory.Exists(hostBinRoot))
-		{
-			foreach (string candidate in Directory.EnumerateFiles(hostBinRoot, "Synchrotron.TestHost.exe", SearchOption.AllDirectories))
-				return candidate;
-		}
+    private void ReadLoop(StreamReader reader, List<string> target)
+    {
+        try
+        {
+            string? line;
+            while ((line = reader.ReadLine()) is not null)
+            {
+                lock (_gate)
+                {
+                    target.Add(line);
+                    Monitor.PulseAll(_gate);
+                }
+            }
+        }
+        catch
+        {
+            // 进程退出或流被关闭时结束读取。
+        }
+    }
 
-		throw new InvalidOperationException(
-			$"未找到 Synchrotron.TestHost.exe（查找根：{hostBinRoot}）。请先构建 Synchrotron.TestHost。");
-	}
+    private string DescribeLocked()
+    {
+        string state;
+        try
+        {
+            state = _process.HasExited ? $"exit={_process.ExitCode}" : "running";
+        }
+        catch (Exception ex)
+        {
+            state = "unknown(" + ex.GetType().Name + ")";
+        }
 
-	public void Dispose()
-	{
-		try
-		{
-			if (!SafeHasExited())
-			{
-				_process.Kill(entireProcessTree: true);
-				_process.WaitForExit(5000);
-			}
-		}
-		catch (InvalidOperationException)
-		{
-			// 进程已退出。
-		}
-		catch (System.ComponentModel.Win32Exception)
-		{
-			// 进程已退出或无权终止；不影响测试结果。
-		}
-		finally
-		{
-			_process.Dispose();
-			_outputChanged.Dispose();
-		}
-	}
+        return $"host state={state}; stdout=[{string.Join(" | ", _stdout)}]; stderr=[{string.Join(" | ", _stderr)}]";
+    }
+
+    private static bool MatchesLine(string line, string expected)
+        => string.Equals(line, expected, StringComparison.Ordinal)
+           || line.StartsWith(expected + " ", StringComparison.Ordinal);
+
+    private static string FindHostExecutable()
+    {
+        string baseDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        DirectoryInfo? current = new(baseDir);
+
+        // 测试 bin：<root>/Synchrotron.Tests/bin/<配置>/net11.0-windows/；向上 4 层为仓库根。
+        for (int i = 0; i < 4 && current is not null; i++)
+        {
+            current = current.Parent;
+        }
+
+        Assert.True(current is not null,
+            $"无法从 {baseDir} 向上定位仓库根（契约：测试工程目录布局）");
+
+        string config = new DirectoryInfo(baseDir).Parent?.Name ?? "Debug";
+        string root = current!.FullName;
+        string hostDir = Path.Combine(root, HostProjectDirName);
+
+        string direct = Path.Combine(hostDir, "bin", config, HostTargetFramework, HostExeName);
+        if (File.Exists(direct))
+        {
+            return direct;
+        }
+
+        if (Directory.Exists(hostDir))
+        {
+            string[] candidates = Directory.GetFiles(hostDir, HostExeName, SearchOption.AllDirectories);
+            foreach (string candidate in candidates)
+            {
+                if (candidate.Contains(Path.DirectorySeparatorChar + config + Path.DirectorySeparatorChar,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    return candidate;
+                }
+            }
+
+            if (candidates.Length > 0)
+            {
+                return candidates[0];
+            }
+        }
+
+        Assert.Fail($"未找到测试宿主可执行文件（期望 {direct}）。");
+        throw new FileNotFoundException("Synchrotron.TestHost.exe not found", direct);
+    }
 }

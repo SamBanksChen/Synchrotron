@@ -1,4 +1,4 @@
-// 2026-12-23, 4.0
+﻿// 2026-12-23, 4.0, PurplePhoenixTGT, Deepseek
 // v5 布局常量与头页快照（仅内部使用）。
 
 using System.Runtime.CompilerServices;

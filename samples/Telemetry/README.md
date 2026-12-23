@@ -1,6 +1,8 @@
 ﻿# Telemetry 示例：遥测采集服务端 + 监视器
 
-用 `Synchrotron.CSharp` 的公开 API 写的一对真实进程，演示这条链路：
+> **状态：本示例基于 v3 页模型，尚未同步 v5。** 下方代码、输出与 API 引用为历史参考，当前接口以 [`docs/Api/API_CSharp.md`](../../docs/Api/API_CSharp.md) 为准。
+
+用 `Synchrotron.CSharp` 的公开 API 写的一对真实进程，演示这条链路（v3）：
 
 建段与握手 → 小命令走环 → 大帧走数据页 → 打开方申请页 → 对端退出与整段重置
 

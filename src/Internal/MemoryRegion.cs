@@ -1,4 +1,4 @@
-// 2026-12-23, 4.0
+﻿// 2026-12-23, 4.0, PurplePhoenixTGT, Deepseek
 // 片的本地封装：映射、v5 头页初始化与校验、数据区地址。
 
 using System;

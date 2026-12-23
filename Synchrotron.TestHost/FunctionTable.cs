@@ -1,9 +1,9 @@
-// 2026-12-10, 3.0
+// 2026-12-23, 5.2
 // 函数表：opcode → 本地函数。这是「双方各自维护函数表」的示例实现；
 // 库本身不解释 opcode，只负责把 opcode 与载荷原样送达。
 // 契约见 docs/Test/TESTHOST_CONTRACT.md：
 //   Echo / Add 的参数来自宿主命令行 --arg，不从请求载荷解析；
-//   ReadRecord 的参数来自请求载荷（20 字节记录引用）；
+//   ReadRecord 的参数来自请求载荷（16 字节记录引用）；
 //   所有回复统一为 opcode 0xFFFFFFFF + 1 个 int64（小端）。
 
 using System;
@@ -24,7 +24,7 @@ internal static class Opcodes
 	/// <summary>停机：回复 1，随后宿主退出。</summary>
 	public const uint Shutdown = 3;
 
-	/// <summary>读记录：请求载荷为 20 字节记录引用，回复字节和。</summary>
+	/// <summary>读记录：请求载荷为 16 字节记录引用，回复字节和。</summary>
 	public const uint ReadRecord = 4;
 
 	/// <summary>回复专用 opcode。</summary>
@@ -43,8 +43,8 @@ internal delegate long HostFunction(RingChannel segment, ReadOnlySpan<byte> payl
 /// </summary>
 internal sealed class FunctionTable
 {
-	/// <summary>ReadRecord 请求载荷：chunkIndex / pageIndex / offset / length / generation，各 4 字节。</summary>
-	private const int RecordRefBytes = 20;
+	/// <summary>ReadRecord 请求载荷：regionIndex / offset / length / generation，各 4 字节。</summary>
+	private const int RecordRefBytes = 16;
 
 	private readonly Dictionary<uint, HostFunction> _functions = [];
 
@@ -113,31 +113,24 @@ internal sealed class FunctionTable
 		return sum;
 	}
 
-	/// <summary>按记录引用取视图，逐段累加字节；任何一步失败返回 -1。</summary>
-	private static unsafe long SumRecord(RingChannel segment, ReadOnlySpan<byte> payload)
+	/// <summary>按记录引用取视图，逐字节累加；载荷不足或读取失败返回 -1。</summary>
+	private static long SumRecord(RingChannel segment, ReadOnlySpan<byte> payload)
 	{
 		if (payload.Length < RecordRefBytes)
 			return -1;
 
 		RecordRef record = new(
 			BinaryPrimitives.ReadUInt32LittleEndian(payload[..4]),
-			BinaryPrimitives.ReadUInt32LittleEndian(payload[4..8]),
+			BinaryPrimitives.ReadInt32LittleEndian(payload[4..8]),
 			BinaryPrimitives.ReadInt32LittleEndian(payload[8..12]),
-			BinaryPrimitives.ReadInt32LittleEndian(payload[12..16]),
-			BinaryPrimitives.ReadUInt32LittleEndian(payload[16..20]));
+			BinaryPrimitives.ReadUInt32LittleEndian(payload[12..16]));
 
 		if (segment.TryGetRecord(record, out RecordView view) != SynStatus.Ok)
 			return -1;
 
 		long sum = 0;
-		for (int i = 0; i < view.ChunkCount; i++)
-		{
-			if (!view.TryGetChunk(i, out byte* pointer, out int length))
-				return -1;
-
-			for (int j = 0; j < length; j++)
-				sum += pointer[j];
-		}
+		foreach (byte value in view.AsSpan())
+			sum += value;
 
 		return sum;
 	}

@@ -1,4 +1,4 @@
-// 2026-12-23, 4.0
+﻿// 2026-12-23, 4.0, PurplePhoenixTGT, Deepseek
 // Helper 插槽预留接口：当前不实现具体语言辅助类。
 
 using System;

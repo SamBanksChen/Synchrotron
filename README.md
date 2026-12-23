@@ -76,7 +76,7 @@ tool.TryReadCommand(out Command cmd);
 | 头页 | 512 B，含 magic/版本/环参数/片号与 owner 等；magic 最后写 |
 | 环 | 主片固定位置的两个环，各含 128 B 读写指针区 + 缓冲 |
 | 数据区 | 块头 8 B（`size` + `generation`）+ 载荷，按 16 B 对齐 |
-| 片号 | 主片固定 0；数据片由 `nextChunkIndex` CAS 抢占，单调递增不复用 |
+| 片号 | 主片固定 0；数据片由 `nextRegionIndex` CAS 抢占，单调递增不复用 |
 
 ### 单写者与分侧管理
 
@@ -152,12 +152,13 @@ tool.TryReadCommand(out Command cmd);
 
 | 状态码 | 含义 | 处置 |
 | --- | --- | --- |
-| `Full` | 环内空间不足；或加片超过 `maxTotalBytes` | 设计问题 / 容量上限 |
-| `PayloadTooLarge` | 载荷超单帧上限或单块容量 | 拆小 / 增大 `RingBytes` 或 `RegionBytes` |
-| `NoPage` | 未开启 `AutoGrow` 且无洞，或加片动作失败 | 释放记录 / 开启自动加片 / 重建段 |
-| `NoRegion` | 引用的片尚未映射或未就绪 | 稍后重试 |
-| `BadState` | 段状态非法：已释放、打开方已被认领、块头校验失败、批次句柄无效 | 丢弃引用；必要时重建段 |
+| `Full` | 环内空间不足；或加片超过 `MaxTotalBytes` | 设计问题 / 容量上限 |
+| `PayloadTooLarge` | 载荷超单帧上限、超单块容量，或目标缓冲区不足 | 拆小 / 增大 `RingBytes` 或 `RegionBytes` |
+| `NoPage` | 未开启 `AutoGrow` 且无洞，或加片动作失败 | 释放记录 / 开启自动加片 / 手动持久片 / 重建段 |
+| `NoRegion` | 引用的片尚未映射、不存在或未就绪 | 稍后重试 |
+| `BadState` | 段状态非法：已释放、打开方已被认领、块头校验失败、批次句柄无效或已释放 | 丢弃引用；必要时重建段 |
 | `Empty` | 读侧暂无指令 | 退避后重试 |
+| `InvalidArgument` | 参数非法：名字为空、选项非法、opcode 为保留值、引用参数非法、越权归还、打开参数不符 | 修正调用 |
 | `NotFound` / `BadMagic` / `BadVersion` | 打开失败：段不存在或未就绪 / 魔数不符 / 版本不符 | 先建段或重试 / 放弃 / 升级调用方 |
 
 `Full` **不是背压信号**：按「写—等—读」正常使用不会触发；一旦触发说明程序有设计问题。
@@ -169,17 +170,18 @@ tool.TryReadCommand(out Command cmd);
 ```text
 PROJ-Synchrotron/
 ├─ src/                    核心源码（托管库与 C ABI 库共用）
-│  ├─ FiveEYEs/Collections SlotLinkedList 等个人库设施（复制）
+│  ├─ FiveEYEs/Collections SlotLinkedList 等个人库设施（复制；非 MIT，见「许可」）
 │  ├─ Helpers/             Helper 插槽预留接口（未实现）
 │  └─ Internal/            底层布局、片映射与 SharedArena（内部使用）
 ├─ Synchrotron.CSharp/     托管库工程
 ├─ Synchrotron.Native/     C ABI 工程（导出部分待实现）
-├─ Synchrotron.Tests/      单元测试与跨进程测试（xUnit v3，待同步 v5）
-├─ Synchrotron.TestHost/   跨进程测试宿主（待同步 v5）
+├─ Synchrotron.Tests/      单元测试与跨进程测试（xUnit v3，v5）
+├─ Synchrotron.TestHost/   跨进程测试宿主（v5）
 └─ docs/
-   ├─ Api/API_CSharp.md    C# 接口文档（待同步 v5）
-   ├─ Guide/QUICKSTART.md  使用教程（待同步 v5）
-   └─ Design/              设计文档（维护者看，不随开源发布）
+   ├─ Api/API_CSharp.md           C# 接口文档（v6）
+   ├─ Guide/QUICKSTART.md         快速上手（v5）
+   ├─ Guide/MEMORY_CONTRACT.md    字节布局契约与场景教程
+   └─ Design/                     设计文档（维护者看，不随开源发布）
 ```
 
 两个工程不存放实现代码，通过 `Compile Include` 共用 `src/` 下的源码，差异只在编译符号（`SYNCHROTRON_CABI`）。
@@ -210,4 +212,13 @@ PROJ-Synchrotron/
 
 ## 许可
 
-许可证待定。
+本仓库采用 **MIT** 许可。
+
+例外：`src/FiveEYEs/Collections/` 下的两个文件从个人私有库复制，**不适用 MIT 许可**，保留全部权利；
+文件头标有 `SPDX-License-Identifier: LicenseRef-Proprietary`：
+
+- `FES_CollectionsExtension.cs`
+- `FES_SlotLinkedList.cs`
+
+它们仅供本仓库内部使用，不属于公开文件；允许随本项目和其 fork / 衍生版一起使用、修改与再分发；禁止未经书面许可把它们抽取到 Synchrotron 之外的项目中独立使用。
+如果 fork 者完全移除这两个文件并用自有实现替换，则不再受此限制。

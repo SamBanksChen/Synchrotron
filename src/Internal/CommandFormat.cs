@@ -1,4 +1,4 @@
-// 2026-12-10, 2.0
+﻿// 2026-12-10, 2.0, PurplePhoenixTGT, Deepseek
 // 指令帧格式常量（仅内部使用）。
 
 namespace Synchrotron.Internal;

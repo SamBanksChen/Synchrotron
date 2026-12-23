@@ -1,10 +1,10 @@
-// 2026-12-23, 4.0
+﻿// 2026-12-23, 4.0, PurplePhoenixTGT, Deepseek
 // 本侧数据面：拥有的片（临时/持久）、本地洞表、批次与懒映射。
 
 using System;
 using System.Collections.Generic;
 using System.Threading;
-using Synchrotron.Internal.Collections;
+using FiveEYEs.Collections;
 
 namespace Synchrotron.Internal;
 
@@ -12,26 +12,18 @@ namespace Synchrotron.Internal;
 /// 本侧 Arena：管理本侧拥有的片、本地空闲洞表、批次记录、租用/归还/压缩，并委托对端片的懒映射。
 /// <br/>非线程安全；由 <see cref="RingChannel"/> 单线程使用。
 /// </summary>
-internal sealed unsafe class SharedArena
+internal sealed unsafe class SharedArena(MemoryRegionSet set, ChannelRole role, ChannelOptions options)
 {
-	private readonly MemoryRegionSet _set;
-	private readonly ChannelRole _role;
-	private readonly ChannelOptions _options;
-	private readonly int _maxPayload;
+	private readonly MemoryRegionSet _set = set;
+	private readonly ChannelRole _role = role;
+	private readonly ChannelOptions _options = options;
+	private readonly int _maxPayload = Math.Max(
+			MemoryLayout.MaxBlockPayload(set.DataRegionBytes),
+			MemoryLayout.MaxMainBlockPayload(options.MainDataBytes));
 	private readonly List<OwnedRegion> _owned = [];
 	private readonly Dictionary<uint, BatchEntry> _batches = [];
 	private uint _nextBatchId = 1;
 	private uint _generationCounter;
-
-	public SharedArena(MemoryRegionSet set, ChannelRole role, ChannelOptions options)
-	{
-		_set = set;
-		_role = role;
-		_options = options;
-		_maxPayload = Math.Max(
-			MemoryLayout.MaxBlockPayload(set.DataRegionBytes),
-			MemoryLayout.MaxMainBlockPayload(options.MainDataBytes));
-	}
 
 	/// <summary>主片数据区作为持久片登记时使用（仅创建方、MainDataBytes &gt; 0）。</summary>
 	public void RegisterOwnedRegion(MemoryRegion region)
@@ -180,7 +172,7 @@ internal sealed unsafe class SharedArena
 		}
 
 		entry.Records.Clear();
-		entry.NewRegions.Clear();	// 新建片只记录不销毁，保留复用
+		entry.NewRegions.Clear();   // 新建片只记录不销毁，保留复用
 		entry.Released = true;
 		return SynStatus.Ok;
 	}

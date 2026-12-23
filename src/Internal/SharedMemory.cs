@@ -1,4 +1,4 @@
-// 2026-12-1, 1.0
+﻿// 2026-12-1, 1.0, PurplePhoenixTGT, Deepseek
 // Windows 命名共享内存的薄封装（仅内部使用）。
 
 using System;

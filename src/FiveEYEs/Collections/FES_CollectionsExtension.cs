@@ -1,11 +1,18 @@
-﻿// 2026-09-21, 1.2, PurplePhoenixTGT
-// 从个人私有库复制。
+﻿// SPDX-FileCopyrightText: 2026 PurplePhoenixTGT
+// SPDX-License-Identifier: LicenseRef-Proprietary
+// 2026-09-21, 1.2, PurplePhoenixTGT
+
+// 本文件属于 Synchrotron 项目的一部分，采用项目范围许可：
+// - 允许在本项目（含 fork、衍生版）中查看、修改、编译、测试和随项目再分发；
+// - 修改或再分发时须保留本版权与许可声明；
+// - 未经版权所有者书面许可，禁止将本文件或其内容抽取、剥离为独立库、模板或代码片段，用于 Synchrotron 以外的其他项目。
+
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace Synchrotron.Internal.Collections;
+namespace FiveEYEs.Collections;
 
 /// <summary>
 /// List 扩展辅助方法（内部使用）。
