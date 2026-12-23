@@ -174,9 +174,11 @@ PROJ-Synchrotron/
 │  ├─ Helpers/             Helper 插槽预留接口（未实现）
 │  └─ Internal/            底层布局、片映射与 SharedArena（内部使用）
 ├─ Synchrotron.CSharp/     托管库工程
-├─ Synchrotron.Native/     C ABI 工程（导出部分待实现）
+├─ Synchrotron.Native/     C ABI 工程（NativeAOT 共享库）
+├─ include/synchrotron.h   C ABI 头文件
 ├─ Synchrotron.Tests/      单元测试与跨进程测试（xUnit v3，v5）
 ├─ Synchrotron.TestHost/   跨进程测试宿主（v5）
+├─ samples/CInterop/       C ↔ C# 跨语言示例
 └─ docs/
    ├─ Api/API_CSharp.md           C# 接口文档（v6）
    ├─ Guide/QUICKSTART.md         快速上手（v5）
@@ -195,7 +197,7 @@ PROJ-Synchrotron/
 - **不跨机器**，不是网络 RPC
 - **每个环单写者单读者**，不支持多进程同时写同一环
 - **库不提供等待循环**，轮询与超时由调用方实现
-- **C ABI 导出尚未实现**，`Synchrotron.Native` 目前只保证同源码可编译
+- **C ABI 导出为 NativeAOT 共享库**：构建需 Visual Studio 的「使用 C++ 的桌面开发」工作负载
 - **不做共享 GC**：回收时机由调用方通过回执批次或周期契约决定
 
 ---
@@ -205,7 +207,7 @@ PROJ-Synchrotron/
 | 阶段 | 状态 |
 | --- | --- |
 | 托管库核心（C# 端到端） | ✅ 已完成（v5 批次 Arena） |
-| C ABI 非托管库 | ⬜ 待开始 |
+| C ABI 非托管库 | ✅ 已完成（NativeAOT，32 个导出函数） |
 | Node.js 实测（仓库外） | ⬜ 待开始 |
 
 ---

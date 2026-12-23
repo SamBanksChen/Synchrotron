@@ -54,7 +54,7 @@
 
 ## 阶段 2：C ABI 非托管库
 
-**状态**：待开始
+**状态**：已完成
 
 目标：
 
@@ -68,6 +68,15 @@
 - 生成的 C 头文件可被第三方工具链直接使用。
 - 导出接口只使用 C ABI 基础类型（整数、浮点、指针、长度、句柄）。
 - 不跨边界暴露托管对象与托管异常。
+
+实现：
+
+- 导出方式为 **NativeAOT 共享库**（`Synchrotron.Native`，`PublishAot` + `NativeLib=Shared`）。
+- 导出层在 `src/CAbi.cs`，整文件由 `#if SYNCHROTRON_CABI` 包裹；32 个 `syn_*` 函数，
+  参数只用整数、指针、长度与不透明句柄，边界统一 `try/catch` 兜底。
+- 头文件在 `include/synchrotron.h`，结构体与托管类型同布局（`RecordRef` 16 B、`RecordView` 32 B），
+  附 `_Static_assert` 卡死尺寸与偏移。
+- 跨语言验证见 `samples/CInterop/`：C 与 C# 双向互跑（含批次、持久片、压缩、属性）。
 
 ---
 

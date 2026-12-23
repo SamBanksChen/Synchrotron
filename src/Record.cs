@@ -2,6 +2,7 @@
 // 记录引用、连续记录视图与批次句柄。
 
 using System;
+using System.Runtime.InteropServices;
 
 namespace Synchrotron;
 
@@ -14,20 +15,26 @@ namespace Synchrotron;
 /// <param name="offset">块起点相对片基址的偏移（16 字节对齐）。</param>
 /// <param name="length">载荷字节数。</param>
 /// <param name="generation">块头代数。</param>
+[StructLayout(LayoutKind.Sequential)]
 public readonly struct RecordRef(uint regionIndex, int offset, int length, uint generation) : IEquatable<RecordRef>
 {
+	// 显式字段而非自动属性：让 Sequential 布局的字段顺序由声明保证（16 B，直接对应 C 结构体）。
+	private readonly uint _regionIndex = regionIndex;
+	private readonly int _offset = offset;
+	private readonly int _length = length;
+	private readonly uint _generation = generation;
 
 	/// <summary>记录所在的片号。</summary>
-	public uint RegionIndex { get; } = regionIndex;
+	public uint RegionIndex => _regionIndex;
 
 	/// <summary>块起点相对片基址的偏移，16 字节对齐。</summary>
-	public int Offset { get; } = offset;
+	public int Offset => _offset;
 
 	/// <summary>载荷的字节数。</summary>
-	public int Length { get; } = length;
+	public int Length => _length;
 
 	/// <summary>块头代数；0 表示空闲或未初始化。</summary>
-	public uint Generation { get; } = generation;
+	public uint Generation => _generation;
 
 	/// <summary>是否为空引用（未初始化）。</summary>
 	public bool IsEmpty => Generation == 0;
@@ -65,17 +72,19 @@ public readonly struct RecordRef(uint regionIndex, int offset, int length, uint 
 /// <br/>写方通过 <c>TryRent</c> 取得的视图调用 <see cref="AsWritableSpan"/> 写入；
 /// 读方通过 <see cref="AsSpan"/> 读取。
 /// </summary>
+[StructLayout(LayoutKind.Sequential)]
 public readonly unsafe struct RecordView : IEquatable<RecordView>
 {
+	// 字段顺序即 C ABI 布局：pointer(8)@0 + record(16)@8 + length(4)@24，共 32 B（4 B 尾部填充，无内部填充）。
 	private readonly byte* _pointer;
-	private readonly int _length;
 	private readonly RecordRef _record;
+	private readonly int _length;
 
 	internal RecordView(byte* pointer, int length, in RecordRef record)
 	{
 		_pointer = pointer;
-		_length = length;
 		_record = record;
+		_length = length;
 	}
 
 	/// <summary>载荷起点（块起点 + 块头字节数）。</summary>
