@@ -163,7 +163,7 @@ internal static class TestSupport
 
 /// <summary>
 /// 测试宿主进程包装：收集 stdout/stderr 行、按行等待与超时杀进程。
-/// 契约来源：docs/Test/TESTHOST_CONTRACT.md。
+/// 契约来源：TESTHOST_CONTRACT。
 /// </summary>
 internal sealed class HostProcess : IDisposable
 {

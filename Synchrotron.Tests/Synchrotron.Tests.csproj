@@ -27,7 +27,7 @@
 		<ProjectReference Include="..\Synchrotron.CSharp\Synchrotron.CSharp.csproj" />
 		<!--
 			跨进程测试宿主：只保证构建顺序，不引用其输出程序集。
-			测试按 docs/Test/TESTHOST_CONTRACT.md 通过命令行启动宿主，
+			测试按 TESTHOST_CONTRACT 通过命令行启动宿主，
 			可执行文件路径由测试从 AppContext.BaseDirectory 推导。
 		-->
 		<ProjectReference Include="..\Synchrotron.TestHost\Synchrotron.TestHost.csproj" ReferenceOutputAssembly="false" />

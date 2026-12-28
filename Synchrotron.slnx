@@ -1,8 +1,6 @@
 <Solution>
-
 	<Project Path="Synchrotron.CSharp/Synchrotron.CSharp.csproj" />
 	<Project Path="Synchrotron.Native/Synchrotron.Native.csproj" />
 	<Project Path="Synchrotron.TestHost/Synchrotron.TestHost.csproj" />
 	<Project Path="Synchrotron.Tests/Synchrotron.Tests.csproj" />
-
 </Solution>

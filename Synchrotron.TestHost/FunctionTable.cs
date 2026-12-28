@@ -1,7 +1,7 @@
 // 2026-12-23, 5.2
 // 函数表：opcode → 本地函数。这是「双方各自维护函数表」的示例实现；
 // 库本身不解释 opcode，只负责把 opcode 与载荷原样送达。
-// 契约见 docs/Test/TESTHOST_CONTRACT.md：
+// 契约见 TESTHOST_CONTRACT：
 //   Echo / Add 的参数来自宿主命令行 --arg，不从请求载荷解析；
 //   ReadRecord 的参数来自请求载荷（16 字节记录引用）；
 //   所有回复统一为 opcode 0xFFFFFFFF + 1 个 int64（小端）。

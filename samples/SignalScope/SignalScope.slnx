@@ -1,0 +1,4 @@
+<Solution>
+	<Project Path="SignalScope.Source/SignalScope.Source.csproj" />
+	<Project Path="SignalScope.View/SignalScope.View.csproj" />
+</Solution>

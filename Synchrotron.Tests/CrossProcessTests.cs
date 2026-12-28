@@ -2,7 +2,7 @@
 
 /// <summary>
 /// 跨进程契约测试（Synchrotron API v5.2 + TESTHOST_CONTRACT v5）。
-/// 宿主行为断言只依据 docs/Test/TESTHOST_CONTRACT.md；库行为断言只依据 docs/Api/API_CSharp.md。
+/// 宿主行为断言只依据 TESTHOST_CONTRACT；库行为断言只依据 docs/Api/API_CSharp.md。
 /// </summary>
 public sealed class CrossProcessTests
 {

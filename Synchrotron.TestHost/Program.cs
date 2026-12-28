@@ -1,5 +1,5 @@
 // 2026-12-23, 5.2
-// 跨进程测试宿主（对应 Synchrotron.CSharp v5.2，契约见 docs/Test/TESTHOST_CONTRACT.md）。
+// 跨进程测试宿主（对应 Synchrotron.CSharp v5.2，契约见 TESTHOST_CONTRACT）。
 // 用法：
 //   Synchrotron.TestHost --role creator|opener --name <段名>
 //       [--ring-bytes N] [--region-bytes N] [--serve-ms N] [--wait-peer-ms N]
