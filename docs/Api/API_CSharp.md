@@ -1,6 +1,5 @@
 # Synchrotron C# 接口（API — C#）
 
-> 文档版本：v6.0（2026-12-23）。
 > 定位：**接口文档（使用者看）**，只记录「不读文档就会用错」的公开成员用法。按「类型 → 成员」组织：签名 / 作用 / 参数 / 返回 / 注意 / 示例。
 > 命名空间：`Synchrotron`（未写 `using Synchrotron;` 时全部公开类型不可见）。跨进程字节布局与场景教程见 [`../Guide/MEMORY_CONTRACT.md`](../Guide/MEMORY_CONTRACT.md)。
 
@@ -32,7 +31,7 @@
 ## §1 RingChannel
 
 > 命名空间：`Synchrotron` ｜ `public sealed unsafe class RingChannel : IDisposable`
-> 设计意图：一段命名共享内存的使用者入口；两侧（创建方 / 打开方）API 完全相同。**非线程安全**，同一实例只在一个线程使用。
+> 用途：一段命名共享内存的使用者入口；两侧（创建方 / 打开方）API 完全相同。**非线程安全**，同一实例只在一个线程使用。
 >
 > 握手判据：创建方轮询 `OpenerPid != 0` 判断打开方已认领；打开方 `TryOpen` 成功即对端已在。
 > 环方向：创建方写环 0、读环 1；打开方写环 1、读环 0（公开 API 不暴露环对象，始终操作本进程自己的写环/读环）。
@@ -280,7 +279,7 @@
 ## §2 ChannelOptions
 
 > 命名空间：`Synchrotron` ｜ `public sealed class ChannelOptions`
-> 设计意图：段参数（创建 / 打开预期）。创建时归一化后写入段；打开时可作为预期参数比对。数据片总字节数 `RegionBytes` 包含片开头的 512 B 头页（布局见 [`MEMORY_CONTRACT.md`](../Guide/MEMORY_CONTRACT.md) §1.1）。
+> 用途：段参数（创建 / 打开预期）。创建时归一化后写入段；打开时可作为预期参数比对。数据片总字节数 `RegionBytes` 包含片开头的 512 B 头页（布局见 [`MEMORY_CONTRACT.md`](../Guide/MEMORY_CONTRACT.md) §1.1）。
 
 ### ChannelOptions.RingBytes 每环缓冲字节数
 
@@ -550,12 +549,3 @@ creator.TryCompact();          // 只销毁本侧完全空闲的临时片
 ```
 
 更多场景（握手、单写者、回执、周期回收、等待超时、对端退出重建）见 [`../Guide/MEMORY_CONTRACT.md`](../Guide/MEMORY_CONTRACT.md) §2。
-
----
-
-## 维护记录
-
-| 版本 | 日期 | 说明 |
-| --- | --- | --- |
-| v5.2 | 2026-12-23 | 同步 v5 批次 Arena（`TryBeginBatch` / `TryRent` / `TryReleaseBatch` / `TryAddPersistentRegion` / `TryCompact`）与新 `SynStatus` |
-| v6.0 | 2026-12-23 | 改为「类型 → 成员」条目组织（签名 / 作用 / 参数 / 返回 / 注意 / 示例），移除内部实现描述；字节布局契约与场景教程迁至 `docs/Guide/MEMORY_CONTRACT.md` |

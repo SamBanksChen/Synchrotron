@@ -1,15 +1,16 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<!--
-		C ABI 示例的 C# 对端：与 CInterop.C 协议完全对称，任一侧都可作创建方或打开方。
-		只用 Synchrotron.CSharp 的公开 API，不引用 Synchrotron.Native。
+		SignalScope 示例：显示端（打开方）。
+		打开段、零拷贝读取波形、把测量结果写回自己的持久片记录；先启动谁都可以。
+		API 用法全部来自 docs/Api/API_CSharp.md。
 	-->
 	<PropertyGroup>
 		<OutputType>Exe</OutputType>
 		<TargetFramework>net11.0-windows</TargetFramework>
 		<PlatformTarget>x64</PlatformTarget>
-		<AssemblyName>CInterop.CSharp</AssemblyName>
-		<RootNamespace>CInterop.CSharp</RootNamespace>
+		<AssemblyName>SignalScope.View</AssemblyName>
+		<RootNamespace>SignalScope.View</RootNamespace>
 		<IsPackable>false</IsPackable>
 		<GenerateDocumentationFile>false</GenerateDocumentationFile>
 		<InvariantGlobalization>true</InvariantGlobalization>
@@ -17,6 +18,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\..\..\Synchrotron.CSharp\Synchrotron.CSharp.csproj" />
+		<Compile Include="..\SignalScope.Protocol\Protocol.cs" Link="Protocol.cs" />
 	</ItemGroup>
 
 </Project>

@@ -1,10 +1,10 @@
 # Synchrotron C 接口（API — C ABI）
 
-> 文档版本：v1.0（2026-12-23）。
 > 定位：**C ABI 接口文档（使用者看）**，只记录「不读文档就会用错」的公开契约。按「类型 → 成员」组织：
 > 签名 / 作用 / 参数 / 返回 / 注意 / 示例。
-> 头文件：`samples/CInterop/CInterop.C/synchrotron.h`（含布局 `_Static_assert` 自检）。
-> 首次上手见 [`../Guide/QUICKSTART_C.md`](../Guide/QUICKSTART_C.md)；跨进程字节布局见
+> 头文件：`samples/SignalScope/SignalScope.C/synchrotron.h`（含布局 `_Static_assert` 自检）。
+> 首次上手见 [`../Guide/QUICKSTART_C.md`](../Guide/QUICKSTART_C.md)（C）与
+> [`../Guide/QUICKSTART_Node.md`](../Guide/QUICKSTART_Node.md)（Node.js）；跨进程字节布局见
 > [`../Guide/MEMORY_CONTRACT.md`](../Guide/MEMORY_CONTRACT.md) §1。
 
 ## 模块概述
@@ -15,6 +15,7 @@
 | `syn_options` | 段参数（创建 / 打开预期），24 B |
 | `syn_record_ref` | 一条记录的位置与代数，16 B，可直接放进指令载荷 |
 | `syn_record_view` | 记录零拷贝视图，32 B |
+| `syn_abi_info` | ABI 自检信息（版本、结构体尺寸、指针宽度、字节序），32 B |
 | `syn_status` | 所有返回值统一的状态码 |
 | `syn_role` | 本进程角色：`SYN_ROLE_CREATOR` / `SYN_ROLE_OPENER` |
 
@@ -58,6 +59,8 @@
 | `SYN_FRAME_HEADER_BYTES` / `SYN_FRAME_ALIGNMENT` | `8` / `8` | 帧头与帧对齐 |
 | `SYN_SKIP_OPCODE` | `0xFFFFFFFE` | 保留 opcode，禁止使用 |
 | `SYN_OPTION_ALIGNMENT` | `64` | 选项对齐粒度 |
+| `SYN_ABI_VERSION` | `1` | 当前 C ABI 导出面的版本号（`syn_abi_info.abi_version`） |
+| `SYN_ABI_ENDIAN_LITTLE` | `1` | 小端标记（`syn_abi_info.endianness`） |
 | `SYN_DEFAULT_RING_BYTES` | `16384` | 默认每环缓冲 |
 | `SYN_DEFAULT_REGION_BYTES` | `262144` | 默认数据片字节数 |
 
@@ -337,6 +340,50 @@ typedef struct syn_record_view {
   `SYN_INVALID_ARGUMENT`（空句柄）。
 - 注意：主片与持久片永不参与；只处理本侧自己的片；销毁的片号不复用；
   压缩后旧引用的 `syn_get_record` 返回 `SYN_NO_REGION` 或 `SYN_BAD_STATE`。
+
+---
+
+## §12 ABI 自检与记录拷贝
+
+### syn_abi_info ABI 自检信息
+
+```c
+typedef struct syn_abi_info {
+    uint32_t struct_size;       /* sizeof(syn_abi_info)，32 */
+    uint32_t abi_version;       /* SYN_ABI_VERSION */
+    uint32_t options_size;      /* sizeof(syn_options)，24 */
+    uint32_t record_ref_size;   /* sizeof(syn_record_ref)，16 */
+    uint32_t record_view_size;  /* sizeof(syn_record_view)，32 */
+    uint32_t pointer_size;      /* sizeof(void*)，x64 为 8 */
+    uint32_t endianness;        /* SYN_ABI_ENDIAN_LITTLE */
+    uint32_t _reserved;         /* 恒为 0 */
+} syn_abi_info;
+```
+
+- 布局：`sizeof == 32`，`abi_version` 偏移 4，`endianness` 偏移 24（头文件有 `_Static_assert`）。
+- 用途：FFI 绑定在启动时用它与自身声明的结构体尺寸、版本比对，不一致立即报错，避免静默读错内存。
+
+### syn_get_abi_info 读取 ABI 自检信息
+
+- 签名：`int32_t syn_get_abi_info(syn_abi_info* out)`
+- 作用：把当前 DLL 的 ABI 版本、三个结构体尺寸、指针宽度与小端标记写入 `*out`；不依赖句柄，
+  可在 `syn_create` / `syn_open` 之前调用。
+- 返回：`SYN_OK`；`SYN_INVALID_ARGUMENT`（`out` 为空）。
+
+### syn_get_record_copy 把记录拷贝到调用方缓冲区
+
+- 签名：`int32_t syn_get_record_copy(syn_handle handle, const syn_record_ref* record, uint8_t* destination, int32_t destination_length, int32_t* out_length)`
+- 作用：按引用定位记录（与 `syn_get_record` 相同的映射与校验规则），把载荷拷进 `destination`；
+  调用方不接触 `syn_record_view` 与裸指针。
+- 返回：
+  - `SYN_OK`：成功；`*out_length` 为记录字节数，`destination[0..*out_length)` 为载荷。
+  - `SYN_PAYLOAD_TOO_LARGE`：`destination_length` 小于记录长度；`*out_length` 已写入所需字节数，
+    记录与归属不变，换大缓冲区可再次调用。
+  - 其它错误同 `syn_get_record`（`SYN_NO_REGION`、`SYN_BAD_STATE`、`SYN_BAD_VERSION` 等）；
+    `SYN_INVALID_ARGUMENT`（`record` / `out_length` 为空、空句柄、`destination_length < 0`、
+    或长度非零但 `destination` 为空）。
+- 注意：本函数只读取并拷贝，**不改变记录归属**，不隐含归还；仍由租用方通过 `syn_release_batch` /
+  `syn_release_record` 回收。
 
 ---
 

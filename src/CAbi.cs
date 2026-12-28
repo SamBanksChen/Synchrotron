@@ -18,9 +18,24 @@ internal struct CAbiOptions
 	public ulong MaxTotalBytes;
 }
 
+[StructLayout(LayoutKind.Sequential)]
+internal struct CAbiInfo
+{
+	public uint StructSize;
+	public uint AbiVersion;
+	public uint OptionsSize;
+	public uint RecordRefSize;
+	public uint RecordViewSize;
+	public uint PointerSize;
+	public uint Endianness;
+	public uint Reserved;
+}
+
 /// <summary>C ABI 导出函数。参数只用整数、指针与长度；句柄为不透明指针。</summary>
 internal static unsafe class CAbi
 {
+	private const uint AbiVersion = 1;
+	private const uint EndianLittle = 1;
 	// ---------------------------------------------------------------- 助手
 
 	private static bool TryGet(IntPtr handle, out RingChannel? channel)
@@ -132,6 +147,28 @@ internal static unsafe class CAbi
 		{
 			// 销毁过程中的异常不得穿透到 C。
 		}
+	}
+
+	// ---------------------------------------------------------------- ABI 自检
+
+	[UnmanagedCallersOnly(EntryPoint = "syn_get_abi_info")]
+	public static int GetAbiInfo(CAbiInfo* outInfo)
+	{
+		if (outInfo == null)
+			return (int)SynStatus.InvalidArgument;
+
+		*outInfo = new CAbiInfo
+		{
+			StructSize = (uint)sizeof(CAbiInfo),
+			AbiVersion = AbiVersion,
+			OptionsSize = (uint)sizeof(CAbiOptions),
+			RecordRefSize = (uint)sizeof(RecordRef),
+			RecordViewSize = (uint)sizeof(RecordView),
+			PointerSize = (uint)sizeof(void*),
+			Endianness = EndianLittle,
+			Reserved = 0,
+		};
+		return (int)SynStatus.Ok;
 	}
 
 	// ---------------------------------------------------------------- 选项
@@ -429,6 +466,32 @@ internal static unsafe class CAbi
 			return (int)status;
 
 		*outView = view;
+		return (int)SynStatus.Ok;
+	}
+
+	[UnmanagedCallersOnly(EntryPoint = "syn_get_record_copy")]
+	public static int GetRecordCopy(
+		IntPtr handle,
+		RecordRef* record,
+		byte* destination,
+		int destinationLength,
+		int* outLength)
+	{
+		if (record == null || outLength == null || !TryGet(handle, out RingChannel? channel))
+			return (int)SynStatus.InvalidArgument;
+		if (destinationLength < 0 || (destinationLength > 0 && destination == null))
+			return (int)SynStatus.InvalidArgument;
+
+		SynStatus status = channel!.TryGetRecord(*record, out RecordView view);
+		if (status != SynStatus.Ok)
+			return (int)status;
+
+		*outLength = view.Length;
+		if (view.Length > destinationLength)
+			return (int)SynStatus.PayloadTooLarge;
+
+		if (view.Length > 0)
+			view.AsSpan().CopyTo(new Span<byte>(destination, destinationLength));
 		return (int)SynStatus.Ok;
 	}
 

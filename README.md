@@ -18,14 +18,13 @@ C# 进程写入指令，对端进程读取并执行，另一端通过约定的�
 
 ## 特性
 
-- **无锁** — 读写指针用 `acquire/release` 发布，等待发生在用户态
+- **无锁** — 两端只读写共享内存中的指针；等待由调用方在用户态完成
 - **双向独立通道** — 两个对称的环，两端可同时收发
 - **零拷贝数据** — 大块记录直接映射共享内存，单块连续读写
-- **分侧 Arena** — 每侧只管理自己的数据片与本地空闲洞，对端片只读懒映射
+- **分侧 Arena** — 每侧只管理自己的数据片，对端片只读并按需映射
 - **按批次自动归还** — 收到对端回执后一次整批回收；只读一侧无需回收逻辑
 - **持久片与压缩** — 长期数据用手动持久片；空闲临时片可手动压缩归还系统
 - **跨语言** — 非托管形态只暴露 C ABI，不绑定任何语言生态
-- **同源码双形态** — 一份 C# 源码同时产出托管库与 C ABI 库
 
 ---
 
@@ -73,15 +72,15 @@ tool.TryReadCommand(out Command cmd);
 
 | 概念 | 说明 |
 | --- | --- |
-| 头页 | 512 B，含 magic/版本/环参数/片号与 owner 等；magic 最后写 |
+| 头页 | 512 B，含魔数、版本、环参数、片号与属主等 |
 | 环 | 主片固定位置的两个环，各含 128 B 读写指针区 + 缓冲 |
 | 数据区 | 块头 8 B（`size` + `generation`）+ 载荷，按 16 B 对齐 |
-| 片号 | 主片固定 0；数据片由 `nextRegionIndex` CAS 抢占，单调递增不复用 |
+| 片号 | 主片固定 0；数据片号从 1 起单调递增，不复用 |
 
 ### 单写者与分侧管理
 
-每个数据片只有一个属主（创建该片的进程）；属主在本侧本地内存中用空闲洞表（Best-Fit）管理自己的片，
-空闲链不进入共享内存。本侧只写自己的片，对端的片只读映射并按 `RecordRef` 懒加载。
+每个数据片只有一个属主（创建该片的进程）。本侧只写自己的片；对端的片只读，首次按 `RecordRef`
+读取时按需映射。
 
 ### 两种片
 
@@ -122,7 +121,7 @@ tool.TryReadCommand(out Command cmd);
 
 ### 压缩与容量
 
-- 释放只把洞还回本地、片保留复用；
+- 释放只把空间还回本地、片保留复用；
 - `TryCompact()` 手动销毁本侧完全空闲的临时片（主片与持久片不参与），双方都可调用；
 - `MaxTotalBytes` 是总容量上限，初始化后不变；`AllocatedBytes` 记录当前已创建数据片总字节数，压缩只扣占用、不改上限；
 - 数据片单块不跨片，最大载荷 = 片字节数 − 头页 − 块头。
@@ -165,28 +164,25 @@ tool.TryReadCommand(out Command cmd);
 
 ---
 
-## 仓库结构
+## 目录
 
 ```text
-PROJ-Synchrotron/
-├─ src/                    核心源码（托管库与 C ABI 库共用）
-│  ├─ FiveEYEs/Collections SlotLinkedList 等个人库设施（复制；非 MIT，见「许可」）
-│  ├─ Helpers/             Helper 插槽预留接口（未实现）
-│  └─ Internal/            底层布局、片映射与 SharedArena（内部使用）
-├─ Synchrotron.CSharp/     托管库工程
-├─ Synchrotron.Native/     C ABI 工程（NativeAOT 共享库）
-├─ Synchrotron.Tests/      单元测试与跨进程测试（xUnit v3，v5）
-├─ Synchrotron.TestHost/   跨进程测试宿主（v5）
-├─ samples/CInterop/       C ↔ C# 跨语言示例
+Synchrotron/
+├─ src/                    库源码
+├─ Synchrotron.CSharp/     C# 库工程（产出 Synchrotron.CSharp.dll）
+├─ Synchrotron.Native/     C ABI 库工程（产出 Synchrotron.Native.dll / .lib）
+├─ bin/                    Release 库产物（构建/发布后输出，不入库）
+├─ samples/SignalScope/    波形示例：C# Source/View + C 版（含 C ABI 头文件）
 └─ docs/
-   ├─ Api/API_CSharp.md           C# 接口文档（v6）
-   ├─ Guide/QUICKSTART.md         快速上手（v5）
-   ├─ Guide/MEMORY_CONTRACT.md    字节布局契约与场景教程
-   └─ Design/                     设计文档（维护者看，不随开源发布）
+   ├─ Api/API_CSharp.md           C# 接口文档
+   ├─ Api/API_CABI.md             C ABI 接口文档
+   ├─ Guide/QUICKSTART.md         C# 快速上手
+   ├─ Guide/QUICKSTART_C.md       C 快速上手
+   ├─ Guide/QUICKSTART_Node.md    Node.js 快速上手
+   └─ Guide/MEMORY_CONTRACT.md    字节布局契约与场景教程
 ```
 
-两个工程不存放实现代码，通过 `Compile Include` 共用 `src/` 下的源码，差异只在编译符号（`SYNCHROTRON_CABI`）。
-使用者面只需 `using Synchrotron;`：公开面为 `RingChannel`、`ChannelOptions`、`ChannelRole`、`SynStatus`、`RecordRef`、`RecordView`、`RecordBatch`、`Command`；底层细节在 `Synchrotron.Internal`（internal）。
+C# 侧 `using Synchrotron;` 即可使用公开类型 `RingChannel`、`ChannelOptions`、`ChannelRole`、`SynStatus`、`Command`、`RecordRef`、`RecordView`、`RecordBatch`。
 
 ---
 
@@ -196,18 +192,8 @@ PROJ-Synchrotron/
 - **不跨机器**，不是网络 RPC
 - **每个环单写者单读者**，不支持多进程同时写同一环
 - **库不提供等待循环**，轮询与超时由调用方实现
-- **C ABI 导出为 NativeAOT 共享库**：构建需 Visual Studio 的「使用 C++ 的桌面开发」工作负载
+- **C ABI 库为 NativeAOT 共享库**：从源码构建需要 Visual Studio 的「使用 C++ 的桌面开发」工作负载
 - **不做共享 GC**：回收时机由调用方通过回执批次或周期契约决定
-
----
-
-## 路线图
-
-| 阶段 | 状态 |
-| --- | --- |
-| 托管库核心（C# 端到端） | ✅ 已完成（v5 批次 Arena） |
-| C ABI 非托管库 | ✅ 已完成（NativeAOT，32 个导出函数） |
-| Node.js 实测 | ⬜ 待开始 |
 
 ---
 

@@ -1,7 +1,6 @@
 # Synchrotron 使用教程（QUICKSTART）
 
 > 面向首次使用 `Synchrotron.CSharp` 的开发者。接口细节见 [`docs/Api/API_CSharp.md`](../Api/API_CSharp.md)；字节布局契约与场景教程（握手、单写者、回执、超时、退出重建）见 [`MEMORY_CONTRACT.md`](MEMORY_CONTRACT.md)。
-> 本例只用**公开 API**，不涉及内部实现。
 
 ---
 
@@ -162,7 +161,7 @@ creator.TryCompact();   // 销毁本侧完全空闲的临时数据片（主片�
 Console.WriteLine($"已用字节: {creator.AllocatedBytes} / 上限: {creator.MaxTotalBytes}");
 ```
 
-- 释放只把洞还回本侧洞表、片保留复用；只有手动 `TryCompact()` 才真正销毁完全空闲的**临时**数据片并把 `AllocatedBytes` 扣回。
+- 释放只把空间还回本侧、片保留复用；只有手动 `TryCompact()` 才真正销毁完全空闲的**临时**数据片并把 `AllocatedBytes` 扣回。
 - `MaxTotalBytes`（`0` 表示不限）是数据片总字节上限，初始化后不变；加片超过上限返回 `Full`。
 - 压缩销毁的片号不会被复用；旧引用不得再用。
 - 压缩后可再次按正常流程加片；开启 `AutoGrow` 的创建方会在下次无洞时自动加临时片。

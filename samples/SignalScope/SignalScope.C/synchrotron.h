@@ -37,6 +37,8 @@ extern "C" {
 #define SYN_FRAME_ALIGNMENT      8
 #define SYN_SKIP_OPCODE          0xFFFFFFFEu  /* reserved; do not use */
 #define SYN_OPTION_ALIGNMENT     64
+#define SYN_ABI_VERSION          1            /* exported C ABI surface version */
+#define SYN_ABI_ENDIAN_LITTLE    1            /* value reported by syn_abi_info.endianness */
 
 #define SYN_DEFAULT_RING_BYTES   16384
 #define SYN_DEFAULT_REGION_BYTES 262144
@@ -99,6 +101,19 @@ typedef struct syn_record_view {
     int32_t        _reserved;
 } syn_record_view;
 
+/* Filled by syn_get_abi_info. Field order is the ABI layout.
+ * A binding compares these values with its own declaration to catch layout mismatch early. */
+typedef struct syn_abi_info {
+    uint32_t struct_size;       /* sizeof(syn_abi_info), 32 */
+    uint32_t abi_version;       /* SYN_ABI_VERSION */
+    uint32_t options_size;      /* sizeof(syn_options), 24 */
+    uint32_t record_ref_size;   /* sizeof(syn_record_ref), 16 */
+    uint32_t record_view_size;  /* sizeof(syn_record_view), 32 */
+    uint32_t pointer_size;      /* sizeof(void*), 8 on x64 */
+    uint32_t endianness;        /* SYN_ABI_ENDIAN_LITTLE */
+    uint32_t _reserved;         /* always 0 */
+} syn_abi_info;
+
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 _Static_assert(sizeof(syn_options) == 24, "syn_options must be 24 bytes");
 _Static_assert(offsetof(syn_options, auto_grow) == 12, "auto_grow offset");
@@ -110,7 +125,15 @@ _Static_assert(offsetof(syn_record_ref, generation) == 12, "generation offset");
 _Static_assert(sizeof(syn_record_view) == 32, "syn_record_view must be 32 bytes");
 _Static_assert(offsetof(syn_record_view, record) == 8, "record offset");
 _Static_assert(offsetof(syn_record_view, length) == 24, "length offset");
+_Static_assert(sizeof(syn_abi_info) == 32, "syn_abi_info must be 32 bytes");
+_Static_assert(offsetof(syn_abi_info, abi_version) == 4, "abi_version offset");
+_Static_assert(offsetof(syn_abi_info, endianness) == 24, "endianness offset");
 #endif
+
+// ---------------------------------------------------------------- abi self-check
+
+/* Fill *out with ABI self-check values. Returns SYN_OK; out NULL returns SYN_INVALID_ARGUMENT. */
+SYN_API int32_t syn_get_abi_info(syn_abi_info* out);
 
 // ---------------------------------------------------------------- options
 
@@ -181,6 +204,14 @@ SYN_API int32_t syn_release_batch(syn_handle handle, uint32_t batch_id);
 SYN_API int32_t syn_rent(syn_handle handle, int32_t payload_bytes,
                          syn_record_ref* out_record, syn_record_view* out_view);
 SYN_API int32_t syn_get_record(syn_handle handle, const syn_record_ref* record, syn_record_view* out_view);
+
+/* Copy the record payload into the caller buffer. The record stays owned by its renter;
+ * no release is implied. When destination_length is too small returns SYN_PAYLOAD_TOO_LARGE
+ * and sets *out_length to the required size (read pointer and ownership are unchanged). */
+SYN_API int32_t syn_get_record_copy(syn_handle handle, const syn_record_ref* record,
+                                    uint8_t* destination, int32_t destination_length,
+                                    int32_t* out_length);
+
 SYN_API int32_t syn_release_record(syn_handle handle, const syn_record_ref* record);
 
 // ---------------------------------------------------------------- regions and compaction

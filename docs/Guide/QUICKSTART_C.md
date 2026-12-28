@@ -16,18 +16,22 @@
 
 前两个是必需的，第三个便于链接期检查符号。**运行时只需要把它放在 `PATH` 或 exe 同目录。**
 
-获取方式（本仓库内）：
+获取方式：
 
 ```powershell
-# 构建全部示例（NativeAOT DLL + C 示例 + C# 对照程序）
-pwsh -NoProfile -File samples\CInterop\build.ps1
+# 构建示例（C# Source/View + C 版；C 版链接仓库根 bin\ 的导入库）
+pwsh -NoProfile -File samples\SignalScope\build.ps1
 
 # 产物
-#   artifacts\cinterop\native\Synchrotron.Native.dll
-#   artifacts\cinterop\c\CInterop.C.exe
+#   samples\SignalScope\artifacts\source\SignalScope.Source.exe
+#   samples\SignalScope\artifacts\view\SignalScope.View.exe
+#   samples\SignalScope\artifacts\c\SignalScope.C.exe
 ```
 
-头文件在 `samples/CInterop/CInterop.C/synchrotron.h`。
+库产物在仓库根 `bin\`：`Synchrotron.Native.dll`、`Synchrotron.Native.lib`（以及 `.exp` / `.pdb`）。
+C 版示例直接链接 `bin\Synchrotron.Native.lib`，并把 `bin\Synchrotron.Native.dll` 复制到产物目录。
+
+头文件在 `samples/SignalScope/SignalScope.C/synchrotron.h`。
 
 环境要求：Windows x64；构建 NativeAOT 库需要 .NET 11 SDK 与 Visual Studio 的
 「使用 C++ 的桌面开发」工作负载；C 侧用任意支持 C17 的编译器（示例用 MinGW-w64 GCC）。
@@ -172,10 +176,11 @@ if (syn_read_command(opener, buf, (int32_t)sizeof(buf), &opcode, &length) == SYN
 **MinGW-w64 GCC**（示例脚本里用的方式）：
 
 ```powershell
-gcc -std=c17 -Wall -Wextra -O2 -I samples\CInterop\CInterop.C `
-    samples\CInterop\CInterop.C\main.c `
-    Synchrotron.Native\bin\Release\net11.0\win-x64\native\Synchrotron.Native.lib `
-    -o CInterop.C.exe
+gcc -std=c17 -Wall -Wextra -O2 -I samples\SignalScope\SignalScope.C `
+    samples\SignalScope\SignalScope.C\main.c `
+    bin\Synchrotron.Native.lib `
+    -o SignalScope.C.exe `
+    -lm
 ```
 
 **只有 DLL 时**（没有 `.lib` 也可以）：用 `LoadLibraryA` + `GetProcAddress` 运行期取函数指针；
@@ -187,7 +192,7 @@ objdump -p Synchrotron.Native.dll > exports.txt
 :: 2) 生成 MinGW 导入库
 dlltool -d Synchrotron.Native.def -l libSynchrotron.Native.a -D Synchrotron.Native.dll
 :: 3) 链接
-gcc -std=c17 -I samples\CInterop\CInterop.C main.c -L. -lSynchrotron.Native -o app.exe
+gcc -std=c17 -I samples\SignalScope\SignalScope.C main.c -L. -lSynchrotron.Native -o app.exe
 ```
 
 运行前把 `Synchrotron.Native.dll` 放到 exe 同目录或 `PATH` 里。
@@ -225,7 +230,7 @@ for (int i = 0; i < 2000; i++) {
 
 - 一段只能被成功打开一次；第二次 `syn_open` 返回 `SYN_BAD_STATE`。
 - 库不检测对端退出，也不提供段内重置：对端退出后 `syn_destroy` 并重建段（同名重建前必须释放旧句柄）。
-- 完整可运行示例见 `samples/CInterop/`：`run.ps1` 会跑两个方向（C 创建 / C# 打开，以及反过来）。
+- 完整可运行示例见 `samples/SignalScope/`：`run.ps1` 会跑四场会话（C#↔C#、C#↔C、C↔C#、C↔C）。
 
 ---
 

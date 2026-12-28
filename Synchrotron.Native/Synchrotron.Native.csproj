@@ -25,4 +25,15 @@
 		<Compile Include="..\src\**\*.cs" LinkBase="Synchrotron" />
 	</ItemGroup>
 
+	<!--
+		Release 发布（NativeAOT）后把原生库产物（dll / lib / exp / pdb）复制到仓库根的 bin\。
+		NativeAOT 只在 Publish 阶段编译；原输出目录不变，Debug 不复制。
+	-->
+	<Target Name="CopyPublishOutputToBin" AfterTargets="Publish" Condition="'$(Configuration)' == 'Release'">
+		<ItemGroup>
+			<_RepoBinFiles Include="$(NativeOutputPath)$(TargetName).*" />
+		</ItemGroup>
+		<Copy SourceFiles="@(_RepoBinFiles)" DestinationFolder="$(MSBuildThisFileDirectory)..\bin" SkipUnchangedFiles="true" />
+	</Target>
+
 </Project>

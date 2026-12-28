@@ -16,4 +16,15 @@
 		<Compile Include="..\src\**\*.cs" LinkBase="Synchrotron" />
 	</ItemGroup>
 
+	<!--
+		Release 构建后把库产物（dll / deps.json / pdb）复制到仓库根的 bin\，供调用方直接取用。
+		原输出目录不变；Debug 构建不复制。
+	-->
+	<Target Name="CopyReleaseOutputToBin" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+		<ItemGroup>
+			<_RepoBinFiles Include="$(TargetDir)*" />
+		</ItemGroup>
+		<Copy SourceFiles="@(_RepoBinFiles)" DestinationFolder="$(MSBuildThisFileDirectory)..\bin" SkipUnchangedFiles="true" />
+	</Target>
+
 </Project>

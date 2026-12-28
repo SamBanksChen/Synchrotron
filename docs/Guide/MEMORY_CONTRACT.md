@@ -1,6 +1,5 @@
 ﻿# Synchrotron 共享内存契约与使用场景（Guide）
 
-> 文档版本：v5.3（2026-12-23）
 > 定位：**跨进程 / 跨语言按同一字节布局解释共享内存的契约**，以及常见场景的详细用法。
 > 只记录不读本文件就无法正确使用的内容。C# 接口见 [`../Api/API_CSharp.md`](../Api/API_CSharp.md)，首次上手见 [`QUICKSTART.md`](QUICKSTART.md)。
 
@@ -206,12 +205,3 @@ while (opener.TryReadCommand(out Command cmd) == SynStatus.Ok)
 - 库**不检测对端退出**，也**不提供段内重置 / 代数同步**。
 - 对端退出后，调用方自行 `Dispose` 现有实例并重建：重新 `TryCreate` / `TryOpen`。
 - 同名重建前必须释放所有旧映射句柄，否则 `TryCreate` 返回 `BadState`（必要时换一个段名）。
-
----
-
-## 维护记录
-
-| 版本 | 日期 | 说明 |
-| --- | --- | --- |
-| v5.3 | 2026-12-23 | 从 `API_CSharp.md` 迁出字节布局契约，并补充单写者、回执、持久片、压缩、等待超时、对端退出重建等场景教程 |
-| v5.4 | 2026-12-23 | C ABI 相关契约迁至 `docs/Api/API_CABI.md` 与 `docs/Guide/QUICKSTART_C.md` |
