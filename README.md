@@ -199,13 +199,13 @@ C# 侧 `using Synchrotron;` 即可使用公开类型 `RingChannel`、`ChannelOpt
 
 ## 许可
 
-本仓库采用 **MIT** 许可。
+本仓库采用 **MIT + NO CLAUDE License (MITNC-1.0)**，全文见 [`LICENSE`](LICENSE)。
 
-例外：`src/FiveEYEs/Collections/` 下的两个文件从个人私有库复制，**不适用 MIT 许可**，保留全部权利；
+例外：`src/FiveEYEs/Collections/` 下的两个文件从个人私有库复制，**保留全部权利**；
 文件头标有 `SPDX-License-Identifier: LicenseRef-Proprietary`：
 
 - `FES_CollectionsExtension.cs`
 - `FES_SlotLinkedList.cs`
 
-它们仅供本仓库内部使用，不属于公开文件；允许随本项目和其 fork / 衍生版一起使用、修改与再分发；禁止未经书面许可把它们抽取到 Synchrotron 之外的项目中独立使用。
+它们随本项目和其 fork / 衍生版一起以 MITNC-1.0 分发；允许随项目使用、修改与再分发；禁止未经书面许可把它们抽取到 Synchrotron 之外的项目中独立使用。
 如果 fork 者完全移除这两个文件并用自有实现替换，则不再受此限制。
